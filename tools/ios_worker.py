@@ -1,4 +1,4 @@
-"""Optional network-only iOS bridge. Nothing imports pymobiledevice3 in the desktop process.
+"""Optional USB and Wi-Fi iOS bridge. Nothing imports pymobiledevice3 in the desktop process.
 
 The subprocess speaks one bounded JSON object per line. Only pre-paired devices are
 used. No IP, device name, UDID, pair record, raw registry or exception leaves here.
@@ -25,13 +25,15 @@ REQUIRED = "11.84.0"
 def dependencies():
     if version("pymobiledevice3") != REQUIRED:
         raise RuntimeError("version")
-    from pymobiledevice3.lockdown import get_mobdev2_lockdowns, create_using_mobdev2
+    from pymobiledevice3.lockdown import get_mobdev2_lockdowns, create_using_mobdev2, create_using_usbmux
+    from pymobiledevice3.usbmux import list_devices
     from pymobiledevice3.services.diagnostics import BatteryInfo, DiagnosticsService
     from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
     from pymobiledevice3.services.dvt.instruments.graphics import Graphics
     from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel, TunnelProvider
     from pymobiledevice3.remote.tunnel_service import CoreDeviceTunnelProxy
     return SimpleNamespace(browse=get_mobdev2_lockdowns, connect=create_using_mobdev2,
+                           usb_list=list_devices, usb_connect=create_using_usbmux,
                            decode=BatteryInfo.from_ioregistry, diagnostics=DiagnosticsService,
                            dvt=DvtProvider, graphics=Graphics, tunnel=UserspaceRsdTunnel,
                            provider=TunnelProvider, proxy=CoreDeviceTunnelProxy.create)
@@ -53,13 +55,46 @@ def device_info(client):
                 version=client.product_version, build=client.product_build_version or "")
 
 
-async def scan(api):
+async def open_usb(api, serial):
+    # Never let a missing serial select the first phone or usbmuxd's Wi-Fi entry.
+    if not isinstance(serial, str) or not serial:
+        raise ValueError("missing USB identifier")
+    return await asyncio.wait_for(
+        api.usb_connect(serial=serial, connection_type="USB", autopair=False), 4)
+
+
+async def candidates(api, transport):
+    """Yield one connection at a time. An absent network address means wired USB."""
+    if transport == "wifi":
+        async for address, client in api.browse(only_paired=True, timeout=3):
+            if address:
+                yield address, client
+            else:
+                await client.close()
+        return
+    if transport != "usb":
+        raise ValueError("invalid transport")
+    for mux in await asyncio.wait_for(api.usb_list(), 4):
+        if not mux.is_usb or not mux.serial:
+            continue
+        try:
+            client = await open_usb(api, mux.serial)
+        except Exception:
+            # A locked or recently disconnected device must not hide the others.
+            continue
+        if not client.paired or not client.udid or not mux.matches_udid(client.udid):
+            await client.close()
+            continue
+        yield None, client
+
+
+async def scan(api, transport="wifi"):
     seen = set()
-    async for _, client in api.browse(only_paired=True, timeout=3):
+    async for _, client in candidates(api, transport):
         async with client:
             device = device_info(client)
             if device and device["id"] not in seen:
-                emit("device", **device)
+                emit("device", transport=transport, **device)
                 seen.add(device["id"])
     emit("done")
 
@@ -104,11 +139,14 @@ async def battery_loop(api, client, latest):
 
 @contextlib.asynccontextmanager
 async def graphics_connection(api, client, address):
-    """Use only the selected paired Wi-Fi transport, never a default USB device."""
+    """Constrain the graphics channel to the chosen device and transport."""
     async def provider():
         # Give the DVT tunnel a separate lockdown channel, so it cannot consume
         # a diagnostics response or close the diagnostics session on teardown.
-        other = await api.connect(hostname=address, udid=client.udid, timeout=4)
+        if address is None:
+            other = await open_usb(api, client.udid)
+        else:
+            other = await api.connect(hostname=address, udid=client.udid, timeout=4)
         try:
             if not other.paired or other.udid != client.udid:
                 raise ValueError("device mismatch")
@@ -125,6 +163,9 @@ async def graphics_connection(api, client, address):
             tunnel = api.tunnel(provider_factory=provider, autopair=False)
             rsd = await asyncio.wait_for(stack.enter_async_context(tunnel), 12)
         except Exception:
+            # Wired runs must not silently switch transports when the cable is removed.
+            if address is None:
+                raise
             # Optional pre-existing network pairing. No USB fallback or auto-pair.
             remote = api.tunnel(serial=client.udid, remotepairing=True, autopair=False)
             rsd = await asyncio.wait_for(stack.enter_async_context(remote), 10)
@@ -159,7 +200,7 @@ async def stream(api, client, address, device, stop):
     attempts = dict.fromkeys(channels, 0)
     retry_at = dict.fromkeys(channels, start + 2)
     try:
-        emit("connected", **device)
+        emit("connected", transport="usb" if address is None else "wifi", **device)
         while not stop.is_set():
             try:
                 await asyncio.wait_for(stop.wait(), 1)
@@ -198,9 +239,9 @@ async def stream(api, client, address, device, stop):
         await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
-async def run(device, api):
+async def run(device, api, transport="wifi"):
     if device is None:
-        await asyncio.wait_for(scan(api), 16)
+        await asyncio.wait_for(scan(api, transport), 22)
         return
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
@@ -213,19 +254,20 @@ async def run(device, api):
         except (OSError, RuntimeError):
             pass
     threading.Thread(target=watch_parent, daemon=True).start()
-    async for address, client in api.browse(only_paired=True, timeout=3):
+    async for address, client in candidates(api, transport):
         async with client:
             info = device_info(client)
             if info and info["id"] == device:
                 await stream(api, client, address, info, stop)
                 return
-    emit("error", reason="offline")
+    emit("error", reason="usb_offline" if transport == "usb" else "offline")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["check", "scan", "stream"])
     parser.add_argument("device", nargs="?")
+    parser.add_argument("--transport", choices=["wifi", "usb"], default="wifi")
     args = parser.parse_args()
     if args.action == "stream" and not re.fullmatch("ios-[0-9a-f]{16}", args.device or ""):
         parser.error("select a discovered device")
@@ -239,11 +281,14 @@ def main():
         emit("ready", package=REQUIRED, python=".".join(map(str, sys.version_info[:3])))
         return 0
     try:
-        asyncio.run(run(args.device if args.action == "stream" else None, api))
+        asyncio.run(run(args.device if args.action == "stream" else None, api, args.transport))
     except (BrokenPipeError, KeyboardInterrupt):
         return 1
+    except asyncio.TimeoutError:
+        emit("error", reason="timeout")
+        return 3
     except Exception:
-        emit("error", reason="network")
+        emit("error", reason="usb" if args.transport == "usb" else "network")
         return 3
     return 0
 

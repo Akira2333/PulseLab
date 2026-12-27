@@ -1,4 +1,4 @@
-"""Check a local Windows build on loopback, without ADB, UI or a persistent profile."""
+"""Check a local desktop build on loopback, without ADB, UI or a persistent profile."""
 
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
@@ -14,7 +15,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 
 def check():
     root = Path(__file__).resolve().parents[1]
-    binary = root / "dist/PulseLab.exe"
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "dist/PulseLab.exe"
     version = (root / "VERSION").read_text().strip()
     token = secrets.token_hex(32)
     with socket.socket() as bind:
@@ -31,10 +32,11 @@ def check():
             return json.load(response)
 
     with tempfile.TemporaryDirectory(prefix="smoke-", dir=root / "build") as home:
-        proc = subprocess.Popen([str(binary), "--headless", "--offline", "--home", home,
-                                 "--port", port], cwd=root,
+        command = ([str(binary), "--port", port, "serve", "--offline"] if len(sys.argv) > 1
+                   else [str(binary), "--headless", "--offline", "--port", port])
+        proc = subprocess.Popen([*command, "--home", home], cwd=root,
                                 env=dict(os.environ, PULSELAB_TOKEN=token),
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         try:
             deadline = time.monotonic() + 45
             while proc.poll() is None and time.monotonic() < deadline:

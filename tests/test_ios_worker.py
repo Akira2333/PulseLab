@@ -54,7 +54,8 @@ class WirelessPath(unittest.IsolatedAsyncioTestCase):
         for private in ("NOT-A-REAL-UDID","PRIVATE","SECRET","address-not-for-output"):
             self.assertNotIn(private,serialized)
         for call in emit.call_args_list[:2]:
-            self.assertEqual(set(call.kwargs),{"id","model","version","build"})
+            self.assertEqual(set(call.kwargs),{"id","model","version","build","transport"})
+            self.assertEqual(call.kwargs["transport"], "wifi")
             self.assertRegex(call.kwargs["id"],"^ios-[0-9a-f]{16}$")
 
     async def test_wifi_dvt_path_remote_fallback_and_target_validation(self):
@@ -138,13 +139,93 @@ class WirelessPath(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(worker.battery_payload(api,{}))
 
 
+class USBPath(unittest.IsolatedAsyncioTestCase):
+    async def test_only_previously_paired_usb_devices_are_eligible(self):
+        clients = [Client("unpaired"), Client("wrong"), Client("private"), Client("private")]
+        clients[0].paired = False
+        calls = []
+
+        async def usb_list():
+            def mux(key, usb=True):
+                return SimpleNamespace(serial=key, is_usb=usb, matches_udid=lambda udid: udid == key)
+            return [mux("network", False), mux(""), mux("locked"), mux("unpaired"),
+                    mux("different"), mux("private"), mux("private")]
+
+        async def connect(**options):
+            calls.append(options)
+            if options["serial"] == "locked":
+                raise OSError("not accessible")
+            return clients[len(calls)-2]
+
+        with patch.object(worker, "emit") as emit:
+            await worker.scan(SimpleNamespace(usb_list=usb_list, usb_connect=connect), "usb")
+        self.assertTrue(all(c.closed for c in clients))
+        self.assertEqual([c["serial"] for c in calls], ["locked","unpaired","different","private","private"])
+        self.assertTrue(all(c["connection_type"] == "USB" and not c["autopair"] for c in calls))
+        self.assertEqual([c.args[0] for c in emit.call_args_list], ["device", "done"])
+        self.assertEqual(emit.call_args_list[0].kwargs["transport"], "usb")
+        self.assertNotIn("private", str(emit.call_args_list))
+        self.assertEqual(emit.call_args_list[0].kwargs["id"], worker.device_info(clients[-1])["id"])
+
+    async def test_graphics_must_use_only_the_same_usb_target(self):
+        for mode in ("ok", "no_service", "identity_change"):
+            with self.subTest(mode=mode):
+                first, other = Client(), Client()
+                if mode == "identity_change":
+                    other.udid = "different"
+                calls = []
+
+                async def connect(**opts):
+                    calls.append(opts)
+                    return other
+
+                async def proxy(c):
+                    self.assertIs(c, other)
+                    if mode == "no_service":
+                        raise OSError
+                    return "service"
+
+                @asynccontextmanager
+                async def tunnel(**kwargs):
+                    calls.append(("tunnel", sorted(kwargs)))
+                    _, connection = await kwargs["provider_factory"]()
+                    try:
+                        yield SimpleNamespace(udid=first.udid)
+                    finally:
+                        await connection.close()
+
+                @asynccontextmanager
+                async def service(c):
+                    yield "graphics"
+
+                api = SimpleNamespace(usb_connect=connect, proxy=proxy, provider=lambda *a:a,
+                                      tunnel=tunnel, dvt=service, graphics=service)
+                if mode == "ok":
+                    async with worker.graphics_connection(api, first, None) as graphics:
+                        self.assertEqual(graphics, "graphics")
+                else:
+                    with self.assertRaises((ValueError, OSError)):
+                        async with worker.graphics_connection(api, first, None):
+                            self.fail("unexpected transport fallback")
+                self.assertEqual(calls, [("tunnel", ["autopair", "provider_factory"]),
+                                         dict(serial=first.udid, connection_type="USB", autopair=False)])
+                self.assertTrue(other.closed)
+                self.assertFalse(first.closed)
+
+
 class WorkerProcess(unittest.TestCase):
-    def invoke(self,body):
+    def invoke(self,body,transport='wifi'):
         with tempfile.TemporaryDirectory() as directory:
             script=Path(directory)/"offline_worker.py"
             script.write_text(body,encoding="utf-8")
             with patch.dict("os.environ",{"PULSELAB_TOKEN":"secret-not-to-leak"}):
-                return list(_events(sys.executable,script,threading.Event(),""))
+                return list(_events(sys.executable,script,threading.Event(),"",transport))
+
+    def test_explicit_transport_reaches_isolated_worker(self):
+        for mode in ("wifi", "usb"):
+            result = self.invoke("import json,sys\nprint(json.dumps(dict(kind='device',argv=sys.argv[1:])))\n"
+                                 "print(json.dumps(dict(kind='done')))\n", mode)
+            self.assertEqual(result[0]["argv"], ["scan", "--transport", mode])
 
     def test_isolated_child_sees_no_desktop_api_token(self):
         packets=self.invoke("import json,os,sys\n"

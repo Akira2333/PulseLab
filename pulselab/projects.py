@@ -428,7 +428,8 @@ def _validate_point(p, i, last_time):
                 type(p.get("ios_power_epoch")) is int and bounded(p["ios_power_epoch"],0,1e9),
                 "iOS 采样标记或供电周期无效")
         require(not p.get("frame_intervals_ms") and all(p.get(k) is None for k in
-                ("frame_ms","frame_p95_ms","frame_max_ms","p99_ms","low_1_fps","frames_per_j",
+                ("frame_ms","frame_p95_ms","frame_p99_ms","frame_max_ms","p99_ms","low_1_fps",
+                 "sf_frames","sf_elapsed_s","sf_layer","gfx_fps","frames_per_j",
                  "mj_per_frame","jank","big_jank")) and
                 (p.get("fps") is None or bounded(p["fps"],0,500)),
                 "iOS 整屏统计不含逐帧数据或单位帧能耗")
@@ -472,6 +473,8 @@ def _validate(file):
     for i,p in enumerate(points):
         _validate_point(p,i,times[-1] if times else -1)
         require(p.get("ios_sample")==points[0].get("ios_sample"),"不可混用 iOS 整屏和其他来源")
+        if p.get("ios_sample") == 1:
+            require(p.get("link") == points[0].get("link"), "同一 iOS 会话不可混用连接方式")
         times.append(p["t"])
     marks = file["marks"]
     require(type(marks) is list and len(marks)<=MAX_MARKS,"标记数量超过限制")

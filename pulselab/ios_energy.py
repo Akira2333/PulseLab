@@ -4,6 +4,18 @@ import math
 
 # A sustained absence of updates is missing evidence, never a license to extrapolate.
 MAX_UPDATE_GAP = 65.0
+LINKS = {"usb": "iOS USB", "wifi": "iOS Wi-Fi"}
+_TRANSPORTS = {name: key for key, name in LINKS.items()}
+
+
+def transport(point):
+    """Translate a known device source without copying arbitrary wire strings to reports."""
+    return _TRANSPORTS.get(point.get("link"))
+
+
+def scope_fields(ios, connection=None):
+    return dict(ios_screen=ios, ios_transport=connection if ios else None,
+                fps_scope="screen" if ios else "foreground")
 
 
 def within(value, minimum, maximum):
@@ -21,6 +33,7 @@ class IOSPower:
 
     def __init__(self):
         self.seen = False
+        self.transport = None
         self.seconds = self.wh = 0.
         self.previous = None
         self.anchor = None
@@ -29,9 +42,14 @@ class IOSPower:
         if p.get("ios_sample") != 1:
             self.previous = self.anchor = None
             return
+        connection = transport(p)
+        if not self.seen:
+            self.transport = connection
+        elif self.transport != connection:
+            self.transport = None
         self.seen = True
         t, epoch = p.get("t"), p.get("ios_power_epoch")
-        if (not within(t, 0, 1e9) or not within(epoch, 0, 1e9)
+        if (connection == "usb" or not within(t, 0, 1e9) or not within(epoch, 0, 1e9)
                 or p.get("is_foreground") is not True or p.get("simulated")
                 or p.get("charging") is not False or p.get("plugged") is not False
                 or p.get("battery_simulated") or p.get("error")):

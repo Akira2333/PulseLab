@@ -1,6 +1,8 @@
 """Window-aligned presentation counts, energy and sampling diagnostics."""
 import math
 
+from .ios_energy import transport
+
 
 def numeric(x):
     return type(x) in (float, int) and math.isfinite(x)
@@ -11,6 +13,8 @@ def bounded(x, lo, hi):
 
 
 def battery_power(p):
+    if p.get("ios_sample") == 1 and (transport(p) == "usb" or p.get("plugged") is not False):
+        return None
     if p.get("battery_simulated") or p.get("plugged") or p.get("battery_status") == 2:
         return None
     current, voltage = p.get("current_ma"), p.get("voltage_mv")

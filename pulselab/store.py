@@ -1,10 +1,12 @@
 """Local-only, append-oriented SQLite session store."""
 import contextlib
 import json
+import re
 import sqlite3
 import time
 
 from . import projects, quality
+from .ios_energy import scope_fields, transport
 
 
 def encode(x):
@@ -31,8 +33,9 @@ class Store:
             quality.migrate(con)
             # Pre-0.12 summaries used different frame accounting. Refresh only derived data.
             pending = con.execute(
-                "SELECT id FROM runs WHERE stats IS NULL OR instr(stats, ?) = 0",
-                ('"sample_coverage":',),
+                "SELECT id FROM runs WHERE stats IS NULL OR instr(stats, ?) = 0 "
+                "OR (instr(stats, ?) > 0 AND instr(stats, ?) = 0)",
+                ('"sample_coverage":', '"ios_screen":true', '"ios_transport":'),
             ).fetchall()
         for row in pending:
             self.finish(row[0])
@@ -160,8 +163,17 @@ class Store:
         r["open"] = stats is None
         r.update(json.loads(stats or "{}"))
         r.pop("exclusions",None)
+        point = json.loads(last) if last else {}
         if "display_end" not in r:
-            r["display_end"] = json.loads(last)["t"] if last else 0
+            r["display_end"] = point.get("t", 0)
+        # Before the first tick (or after a failed connection), only the device
+        # key is available. Once samples exist, their source takes precedence.
+        ios = bool(r.get("ios_screen") or point.get("ios_sample") == 1)
+        if not point and not r.get("samples"):
+            ios = bool(ios or re.fullmatch(r"ios-[0-9a-f]{16}", r["unit"] or ""))
+        r.update(scope_fields(ios, r.get("ios_transport") or transport(point)))
+        if ios and not r.get("samples"):
+            r["sf_gaps"] = r["wh"] = None
         for key in ("splice_count","simulate_count","simulated_samples"):
             r.setdefault(key,0)
         r["has_simulated"] = bool(r["simulated_samples"])

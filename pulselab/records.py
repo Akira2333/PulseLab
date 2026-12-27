@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from tools import session_report
 from . import projects
 from .insights import interval_report, profile
+from .ios_energy import scope_fields
 
 ACTIONS = {"calibrate", "context", "report", "html", "project", "project-import", "project-export",
            "edit", "points", "examples", "runs-delete", "runs-export"}
@@ -14,7 +15,8 @@ SUMMARY = ("id", "name", "model", "package", "started", "demo", "imported", "rev
            "samples", "seconds", "foreground_s", "fps", "low_1_fps", "p99_ms",
            "power_w", "wh", "mj_per_frame", "energy_method", "energy_frames",
            "fps_coverage", "sample_coverage", "sample_missing", "sf_gaps", "latency_p95_ms",
-           "splice_count", "simulated_samples", "ios_screen")
+           "splice_count", "simulated_samples", "ios_screen", "ios_transport", "fps_scope",
+           "fps_method", "fps_count", "power_samples", "battery_c", "display_end")
 LIMIT = 256 * 1024 * 1024
 
 
@@ -61,6 +63,9 @@ def export_runs(store, ids, fmt):
             if fmt == "summary":
                 if run["samples"]:
                     run.update(session_report.read_snapshot(con, rid)["summary"])
+                if not run.get("seconds"):
+                    # Blank means no valid discharge interval, including USB captures.
+                    run["wh"] = None
                 summaries.append(run)
                 continue
             if fmt == "project":
@@ -74,7 +79,8 @@ def export_runs(store, ids, fmt):
             else:
                 ext = fmt
                 points = projects.read_points(con, rid)
-                base = {key: run[key] for key in ("id", "demo", "model", "name", "package", "revision")}
+                base = {key: run[key] for key in ("id", "demo", "model", "name", "package", "revision",
+                                                  "ios_screen", "ios_transport", "fps_scope")}
                 columns = list(dict.fromkeys([*base, *(k for p in points for k in p)]))
                 body = csv_bytes(columns, (dict(p, **base) for p in points))
             size += len(body)
@@ -125,10 +131,13 @@ def handle(store, op, data):
     if op == "context":
         return context
     result = interval_report(points, context["profile"], run["interval"], start, end)
+    if run["ios_screen"] and not result["summary"]["samples"]:
+        result["summary"].update(scope_fields(True, run["ios_transport"]), sf_gaps=None, wh=None)
     result.update(revision=run["revision"], hardware=context["hardware"],
                   exclusions=context.get("exclusions", []),
                   marks=[m for m in context["marks"] if start <= m["t"] and (end is None or m["t"] <= end)],
-                  run={k:run[k] for k in ("name","model","id","demo","package","interval","started")
+                  run={k:run[k] for k in ("name","model","id","demo","package","interval","started",
+                                          "ios_screen","ios_transport","fps_scope")
                        + projects.VIEW_FIELDS})
     result.update({k:run[k] for k in projects.VIEW_FIELDS})
     return result

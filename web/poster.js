@@ -331,7 +331,7 @@ window.PulsePoster=(()=>{
   const caption=ios?[edits||'全程','整屏统计含系统界面，无法归属单个应用','功率按设备更新积分，缺测不补齐']:
    [edits||'全程',s.active+' 个前台样本','有效放电 '+clock(s.seconds),'达标线 '+format(report.profile.target_fps*.95,1)+' FPS'];
   text(input.caption||caption.join('   ·   '),61,1043,19,muted,500,'left',1040);
-  text(d.note||(ios?'PULSELAB     /     iOS  WI-FI':'PULSELAB     /     ANDROID PERFORMANCE'),1860,1043,19,muted,500,'right',708,d.note?type:fixed);
+  text(d.note||(ios?'PULSELAB     /     iOS  '+({usb:'USB',wifi:'WI-FI'}[s.ios_transport]||'CORE ANIMATION'):'PULSELAB     /     ANDROID PERFORMANCE'),1860,1043,19,muted,500,'right',708,d.note?type:fixed);
   return cv
  }
  return Object.freeze({draw})

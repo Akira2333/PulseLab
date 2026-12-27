@@ -25,7 +25,7 @@ const inspection=(()=>{
   schema=await api('schema');
   for(const [k,v] of Object.entries(schema.metrics)){
    if(!Object.hasOwn(metrics,k)){
-    metrics[k]=v; for(const id of ['m1','m2','cmpMetric'])$(id).insertAdjacentHTML('beforeend',option(k,v[0]+' · '+v[1]))
+    metrics[k]=v; for(const id of (meta().ios_screen?['cmpMetric']:['m1','m2','cmpMetric']))$(id).insertAdjacentHTML('beforeend',option(k,v[0]+' · '+v[1]))
    }
   }
   rules(false);
@@ -191,7 +191,7 @@ const inspection=(()=>{
    ].map(p=>kv(...p)).join('');
    $('quality').textContent='iOS 整屏 · Core Animation 含系统界面，无法识别应用或逐帧间隔。电池数据按设备更新节奏入库，仅对连续有效读数积分。';
    $('hardwareInfo').innerHTML=kv('机型',h.market_name||meta().model||'—')+kv('系统',h.rom||'iOS')+
-    kv('连接','Wi-Fi')+kv('帧率范围','整屏 Core Animation')+kv('功率来源','IOPMPowerSource · 低频估算');
+    kv('连接',iosLink(meta(),points))+kv('帧率范围','整屏 Core Animation')+kv('功率来源',iosLink(meta(),points)==='USB'?'USB 不计放电功率':'IOPMPowerSource · 低频估算');
   }else{
   $('summaryRows').innerHTML=[
    ['平均 FPS',num(s.fps,2)],['1% Low',num(s.low_1_fps,2)],['FPS 标准差',num(s.fps_std,2)],

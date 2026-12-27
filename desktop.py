@@ -13,15 +13,16 @@ import time
 import webbrowser
 
 from pulselab.lab import Lab
+from pulselab.host import default_home, base_dir
 from pulselab.store import encode
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-BASE = Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT
+BASE = base_dir(ROOT)
 VERSION = (ROOT/"VERSION").read_text().strip()
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js","text/javascript"),
          "/insights.js": ("insights.js","text/javascript"),
          "/style.css": ("style.css","text/css"), "/logo.svg": ("logo.svg","image/svg+xml")}
-for name in ("calibration.js","records.js","records.css","charts.js","forecast.js","quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
+for name in ("compare.js","calibration.js","records.js","records.css","charts.js","forecast.js","quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
     FILES["/"+name] = (name, "text/css" if name.endswith(".css") else "text/javascript")
 
 
@@ -103,6 +104,9 @@ def server(lab, port=0, secret=None):
 
 
 def launch(url):
+    if sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/open", url])
+        return
     for name in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
         for prefix in ("ProgramFiles(x86)","ProgramFiles","LOCALAPPDATA"):
             app = Path(os.getenv(prefix,"."))/name
@@ -137,9 +141,18 @@ def lock_home(home):
     return handle
 
 
+def watch_parent(finished):
+    # A dedicated pipe belongs to the native window. EOF also covers a crash.
+    try:
+        os.read(0, 1)
+    except OSError:
+        pass
+    finished.set()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--home",type=Path,default=Path(os.getenv("LOCALAPPDATA",str(Path.home())))/"PulseLab")
+    parser.add_argument("--home",type=Path,default=default_home())
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--android-serial", help="limit Android discovery and pairing to one ADB endpoint")
@@ -164,6 +177,8 @@ def main(argv=None):
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url = "http://127.0.0.1:%d/"%srv.server_port
         if args.headless:
+            if sys.platform == "darwin" and os.getenv("PULSELAB_WINDOW_PIPE") == "1":
+                threading.Thread(target=watch_parent, args=(srv.finished,), daemon=True).start()
             if sys.stdout:
                 print(url,flush=True)
         else:

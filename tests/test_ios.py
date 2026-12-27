@@ -1,5 +1,6 @@
 """No device access. Test the iOS bridge with deterministic, synthetic telemetry."""
 import json
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -16,7 +17,7 @@ from pulselab.store import Store
 from tools import session_report
 
 
-DEVICE = dict(id="ios-0123456789abcdef", model="Test Phone", version="18.4.1", build="DEMO01")
+DEVICE = dict(id="ios-0123456789abcdef", model="Test Phone", version="18.4.1", build="DEMO01", transport="wifi")
 
 
 def tick(t, update=None, fps=60, **changes):
@@ -67,6 +68,18 @@ class IOSReadings(unittest.TestCase):
         stale=b.sample(tick(90,300),7)
         self.assertIsNone(stale["power_w"])
         self.assertIn("超时",b.power_status)
+
+    def test_usb_suppresses_discharge_even_when_diagnostics_claim_unplugged(self):
+        builder = SampleBuilder("usb")
+        samples = [builder.sample(tick(i, 100 + i, fps=30), i) for i in range(6)]
+        samples.append(builder.sample(dict(tick(6), battery=None, battery_state="missing"), 6))
+        self.assertTrue(all(p["plugged"] and p["power_w"] is None for p in samples))
+        self.assertTrue(all(p["link"] == "iOS USB" and p["current_ma"] is None for p in samples))
+        self.assertEqual((samples[1]["fps"], samples[1]["battery_c"], samples[1]["battery_pct"]),
+                         (30, 34, 81))
+        self.assertEqual(energy(samples).seconds, 0)
+        self.assertIn("USB", builder.power_status)
+        self.assertNotEqual(samples[0]["link"], SampleBuilder().sample(tick(0), 0)["link"])
 
     def test_frames_are_independent_of_battery(self):
         b=SampleBuilder()
@@ -140,6 +153,9 @@ class IOSLifecycle(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base=Path(tmp.name)
+        home = patch("pulselab.ios.Path.home", return_value=self.base)
+        home.start()
+        self.addCleanup(home.stop)
         with patch.object(Store,"examples"):
             self.store=Store(self.base/"lab.db")
         self.ios=IOSMonitor(self.base,self.store)
@@ -150,7 +166,8 @@ class IOSLifecycle(unittest.TestCase):
 
     def installed(self):
         script=self.base/"tools"/"ios_worker.py"
-        python=self.base/"build"/"ios-venv"/"Scripts"/"python.exe"
+        python = (self.base/"Library"/"Application Support"/"PulseLab"/"ios-venv"/"bin"/"python3"
+                  if sys.platform == "darwin" else self.base/"build"/"ios-venv"/"Scripts"/"python.exe")
         for path in (script,python):
             path.parent.mkdir(parents=True)
             path.touch()
@@ -161,6 +178,70 @@ class IOSLifecycle(unittest.TestCase):
         while time.monotonic()<deadline and self.ios.state()["busy"]:
             time.sleep(.01)
         self.assertFalse(self.ios.state()["busy"])
+
+    def test_macos_worker_prefers_bundled_script_with_external_runtime(self):
+        _, sibling = self.installed()
+        root = self.base/"PulseLab.app"/"Contents"
+        worker = root/"Resources"/"tools"/"ios_worker.py"
+        worker.parent.mkdir(parents=True)
+        worker.touch()
+        with (patch("sys.platform", "darwin"), patch("sys.frozen", True, create=True),
+              patch("sys.executable", str(root/"MacOS"/"PulseLab"))):
+            python, script = locate(self.base)
+            self.assertEqual(script, worker)
+            self.assertEqual(python, self.base/"Library"/"Application Support"/"PulseLab"/"ios-venv"/"bin"/"python3")
+            self.assertNotEqual(script, sibling)
+            override = self.base/"custom interpreter"
+            with patch.dict("os.environ", {"PULSELAB_IOS_PYTHON": str(override)}):
+                self.assertEqual(locate(self.base), (override, worker))
+            with patch.dict("os.environ", {"PULSELAB_IOS_PYTHON": "relative.py"}):
+                self.assertIsNone(locate(self.base)[0])
+
+    def test_transport_is_validated_and_retained_across_scan_and_stream(self):
+        self.installed()
+        seen = []
+        found = dict(DEVICE, transport="usb")
+
+        def wire(python, script, stop, device, transport):
+            seen.append((device, transport))
+            if not device:
+                yield dict(kind="device", **found)
+            else:
+                yield dict(kind="connected", **found)
+                for t in range(4):
+                    yield tick(t, 1000 + t, fps=30)
+        with patch("pulselab.ios._events", wire):
+            with self.assertRaises(ValueError):
+                self.ios.handle("ios-scan", {"transport": "lan"})
+            self.ios.handle("ios-scan", {"transport": "usb"})
+            self.wait_idle()
+            state = self.ios.state()
+            self.assertEqual((state["devices"], state["transport"]), ([found], "usb"))
+            self.assertIn(state["platform"], ("macos", "windows", "other"))
+            with self.assertRaisesRegex(ValueError, "连接方式"):
+                self.ios.handle("ios-start", dict(device=found["id"], transport="wifi"))
+            self.assertFalse(self.store.runs())
+            rid = self.ios.handle("ios-start", dict(device=found["id"]))
+            self.wait_idle()
+        self.assertEqual(seen, [("", "usb"), (found["id"], "usb")])
+        self.assertEqual(self.ios.state()["error"], "")
+        self.assertEqual(self.store.meta(rid)["fps"], 30)
+        self.assertIsNone(self.store.meta(rid)["power_w"])
+        copy = import_project(self.store, export_project(self.store, rid))
+        self.assertEqual(self.store.points(copy)[0]["link"], "iOS USB")
+
+    def test_mixed_scan_drops_partial_device_list(self):
+        self.installed()
+
+        def wire(*args):
+            yield dict(DEVICE, kind="device", transport="usb")
+            yield dict(DEVICE, kind="device")
+        with patch("pulselab.ios._events", wire):
+            self.ios.handle("ios-scan", {"transport": "usb"})
+            self.wait_idle()
+        state = self.ios.state()
+        self.assertEqual(state["devices"], [])
+        self.assertEqual(state["error"], ERRORS["protocol"])
 
     def test_no_discovery_until_explicit_and_installed(self):
         with patch("pulselab.ios.subprocess.Popen") as popen:
@@ -178,7 +259,8 @@ class IOSLifecycle(unittest.TestCase):
 
     def test_sample_cache_project_export_and_reopen(self):
         self.installed()
-        def wire(python,script,stop,device):
+        def wire(python,script,stop,device,transport):
+            self.assertEqual(transport, "wifi")
             if not device:
                 yield dict(kind="device",**DEVICE)
                 return
@@ -266,7 +348,7 @@ class IOSLifecycle(unittest.TestCase):
         self.installed()
         self.ios.devices[DEVICE["id"]]=DEVICE
         reached=threading.Event()
-        def wire(python,script,stop,device):
+        def wire(python,script,stop,device,transport):
             yield dict(kind="connected",**DEVICE)
             yield tick(1,123)
             reached.set()

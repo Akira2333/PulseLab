@@ -5,7 +5,7 @@ window.ThermalOCR=Object.freeze({
   if(!img)return Promise.resolve(null);
   const dlg=document.createElement('dialog');
   dlg.id='ocrPick';
-  dlg.innerHTML='<div class="row between"><h2>识别温度读数</h2><button data-cancel>取消</button></div><p>拖框选取温度文字，可避开色标和时间。点选候选值填入最高温度。</p><div class="ocrFrame"><canvas></canvas></div><div class="row between"><button data-all>重选全图</button><button class="primary" data-read>本地识别</button></div><p role="status">仅在此电脑上使用 Windows OCR。</p><div class="ocrList"></div>';
+  dlg.innerHTML='<div class="row between"><h2>识别温度读数</h2><button data-cancel>取消</button></div><p>拖框选取温度文字，可避开色标和时间。点选候选值填入最高温度。</p><div class="ocrFrame"><canvas></canvas></div><div class="row between"><button data-all>重选全图</button><button class="primary" data-read>本地识别</button></div><p role="status">仅在此电脑上使用系统 OCR。</p><div class="ocrList"></div>';
   document.body.append(dlg);
   const cv=dlg.querySelector('canvas'),c=cv.getContext('2d'),list=dlg.querySelector('.ocrList'),read=dlg.querySelector('[data-read]'),info=dlg.querySelector('[role="status"]');
   const W=cv.width=img.naturalWidth||img.width,H=cv.height=img.naturalHeight||img.height;
@@ -15,7 +15,7 @@ window.ThermalOCR=Object.freeze({
    const [x,y,w,h]=rect;
    c.fillStyle='#030b1599';c.beginPath();c.rect(0,0,W,H);c.rect(x,y,w,h);c.fill('evenodd');
    c.strokeStyle='#60ffcd';c.lineWidth=Math.max(1,W/450);c.strokeRect(x,y,w,h);
-   revision++;list.replaceChildren();info.textContent='核实温度单位为 °C。识别结果需要人工确认。'
+   revision++;list.replaceChildren();info.textContent=(state.platform==='macos'?'macOS Vision':'Windows OCR')+' · 本地识别，请核实温度单位为 °C 并人工确认。'
   }
   const xy=e=>[Math.min(W,Math.max(0,e.offsetX/cv.clientWidth*W)),Math.min(H,Math.max(0,e.offsetY/cv.clientHeight*H))];
   cv.onpointerdown=e=>{if(!read.disabled){start=xy(e);cv.setPointerCapture(e.pointerId)}};

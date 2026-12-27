@@ -4,7 +4,6 @@ import contextlib
 from datetime import datetime
 from html import escape
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -14,6 +13,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from pulselab.analysis import numeric, battery_power
+from pulselab.host import default_home
 from pulselab.projects import read_view, VIEW_FIELDS
 from pulselab.insights import RULES, profile, interval_report
 
@@ -136,7 +136,7 @@ def plot(spec, data):
         if lines[0][0] == "power_w":
             msg = "缺少有效放电读数。外部供电、模拟电池或电流方向不明时不估算整机功率。"
         elif data["summary"].get("ios_screen"):
-            msg = "所选区间缺少该指标的有效读数。请检查无线连接和系统支持情况。"
+            msg = "所选区间缺少该指标的有效读数。请检查设备连接和系统支持情况。"
         else:
             msg = "当前区间无有效前台读数，请核对前台状态与设备支持情况。"
         return header + f'<div class="missing">{msg}</div></article>'
@@ -256,7 +256,8 @@ def render(data):
     cards = (("平均呈现帧率", "fps", 2, "FPS"), ("1% Low", "low_1_fps", 2, "FPS"),
              ("P99 帧时间", "p99_ms", 2, "ms"), ("平均放电功耗", "power_w", 3, "W"))
     if ios:
-        status += " · iOS 整屏 / Wi-Fi"
+        connection = {"usb": "USB", "wifi": "Wi-Fi"}.get(s.get("ios_transport"), "连接方式未知")
+        status += " · iOS 整屏 / " + connection
         cards = (("整屏平均帧率", "fps", 2, "FPS"), ("有效帧率读数", "fps_count", 0, "次"),
                  ("放电功率读数", "power_samples", 0, "次"), ("电池端平均功率估算", "power_w", 3, "W"))
     summary = "".join(f'<article><small>{label}</small><strong class="accent">'
@@ -316,6 +317,8 @@ def render(data):
         coverage = f'{s["active"]} 个含有效响应，{supply} 个报告外部供电或充电。'
         policy = ("Core Animation 反映整屏合成活动，包含系统界面。无法归属某个应用，"
                   "也无法计算逐帧时间、1% Low 或每帧能耗。电池功率按新读数估算，空缺表示证据不足。")
+        if s.get("ios_transport") == "usb":
+            policy += "USB 有线采集期间禁用放电功率与能量估算。"
         timeline = "整屏时间轴"
         legend = "绿色实线表示拼接处。孤立点表示单次读数，不重复填充旧值。"
         footer = ("只在供电状态明确且连续、电池与主机时钟间隔一致的相邻更新之间按梯形法积分。"
@@ -329,9 +332,11 @@ def render(data):
             ("整屏帧率最高值",number(s["fps_max"],2,"FPS")),
             ("帧率标准差",number(s["fps_std"],2,"FPS")),
             ("有效响应中帧率占比",number(s["fps_coverage"],1,"%")),
+            ("采样完整率",number(s["sample_coverage"],2,"%")),
+            ("估计缺样",number(s["sample_missing"],0,"次")),
         ))
         hardware = pairs((("设备",safe(model)), ("系统",safe(h.get("rom"))),
-                          ("连接","Wi-Fi"), ("采样范围","整屏与整机电池")))
+                          ("连接",connection), ("采样范围","整屏与整机电池")))
         settings = pairs((RULES[k][3],f'{data["profile"][k]} {RULES[k][4]}')
                          for k in ("fps_floor","temp_ceiling"))
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -356,7 +361,7 @@ def render(data):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="按会话与时段导出独立 HTML 性能报告")
-    default = Path(os.environ.get("LOCALAPPDATA",Path.home())) / "PulseLab" / "pulse.db"
+    default = default_home() / "pulse.db"
     parser.add_argument("--db", type=Path, default=default, help="PulseLab SQLite 会话库")
     parser.add_argument("--id", type=int, required=True, help="会话编号")
     parser.add_argument("--start", type=float, default=0, help="起点秒数，包含边界")

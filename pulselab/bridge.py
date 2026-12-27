@@ -4,15 +4,13 @@ import hmac
 import http.client
 import ipaddress
 import json
-import os
 import re
-from pathlib import Path
 import secrets
-import shutil
 import subprocess
 import threading
 import time
 
+from .host import adb_path
 from .analysis import numeric
 from .adb import check_package
 from .local_monitor import Activation, PACKAGE
@@ -35,22 +33,6 @@ def check_peer_sample(data, role):
             not 0 <= data["elapsed_ms"] < 2**63):
         raise ValueError("自研 APP 的 /sample 应返回 ok=true、protocol=1、匹配的 role 和整数 elapsed_ms")
     return data
-
-
-def adb_path(base):
-    candidates = [os.getenv("PULSELAB_ADB"), base/"platform-tools"/"adb.exe", base/"adb.exe"]
-    try:
-        configured = Path((base/"adb-path.txt").read_text(encoding="utf-8-sig").strip())
-        if configured.is_absolute() and configured.name.lower() == "adb.exe":
-            candidates.append(configured)
-    except (OSError, ValueError):
-        pass
-    candidates.append(shutil.which("adb"))
-    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        if os.getenv(env):
-            candidates.append(Path(os.getenv(env))/"platform-tools"/"adb.exe")
-    candidates.append(Path(os.getenv("LOCALAPPDATA","."))/"Android/sdk/platform-tools/adb.exe")
-    return next((str(p) for p in candidates if p and Path(p).is_file()), "adb")
 
 
 def private_ip(value):

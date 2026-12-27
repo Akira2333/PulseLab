@@ -14,7 +14,7 @@ from pulselab import benchmark, trace
 from tools.run_scenario import LocalAPI
 
 FORMATS = ("summary", "project", "csv", "html")
-SIMPLE = ("state", "schema", "devices", "examples", "ios-scan", "ios-stop", "exit")
+SIMPLE = ("state", "schema", "devices", "examples", "exit")
 DEVICE = ("foreground", "packages", "pair", "install", "hardware", "start", "stop")
 
 
@@ -30,6 +30,15 @@ def parser():
     source.add_argument("--serial")
     for op in SIMPLE:
         sub.add_parser(op)
+    scan = sub.add_parser("ios-scan", help="查找已信任的 iPhone 或 iPad")
+    scan.add_argument("--transport", choices=("usb", "wifi"), default="wifi")
+    sub.add_parser("ios-status", help="读取 iOS 配对设备与采集状态")
+    start = sub.add_parser("ios-start", help="启动 iOS 免安装采集")
+    start.add_argument("--device", required=True)
+    start.add_argument("--name", required=True)
+    start.add_argument("--transport", choices=("usb", "wifi"))
+    stop = sub.add_parser("ios-stop")
+    stop.add_argument("--id", type=int, required=True)
     listing = sub.add_parser("list", help="筛选已保存会话")
     listing.add_argument("--demo", action="store_true")
     listing.add_argument("--model")
@@ -133,11 +142,20 @@ def local(args):
 
 def execute(args):
     op = args.action
-    if not 1 <= args.port <= 65535:
+    if not (1 <= args.port <= 65535 or (op == 'serve' and args.port == 0)):
         raise ValueError("本机端口应为 1–65535")
     if op in ("serve", "trace", "trace-summary", "benchmark"):
         return local(args)
     api = LocalAPI(args.port)
+    if op == "ios-scan":
+        return api(op, transport=args.transport)
+    if op == "ios-status":
+        return api("state")["ios"]
+    if op == "ios-start":
+        extra = {"transport": args.transport} if args.transport else {}
+        return api(op, device=args.device, name=args.name, **extra)
+    if op == "ios-stop":
+        return api(op, id=args.id)
     if op == "devices":
         return api("state")["devices"]
     if op in SIMPLE:

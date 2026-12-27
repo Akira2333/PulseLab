@@ -1,4 +1,4 @@
-"""Optional, offline Windows OCR. Images are passed via stdin only."""
+"""Optional, offline Windows and macOS OCR. Images are passed via stdin only."""
 import base64
 import binascii
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import threading
 import unicodedata
 
@@ -83,6 +84,13 @@ def read_temperatures(data):
     if not _LOCK.acquire(blocking=False):
         raise ValueError("上一次温度识别尚未完成")
     try:
+        if sys.platform == "darwin":
+            helper = (Path(sys.executable).parent / "PulseLab-OCR" if getattr(sys, "frozen", False)
+                      else Path(__file__).resolve().parents[1] / "build" / "PulseLab-OCR")
+            result = subprocess.run([str(helper)], input=image, capture_output=True, timeout=18)
+            if result.returncode:
+                raise ValueError("Vision 识别失败，请手动填写温度")
+            return temperatures(json.loads(result.stdout.decode("utf-8")))
         path=Path(os.getenv("SystemRoot",r"C:\Windows"))/"System32/WindowsPowerShell/v1.0/powershell.exe"
         result=subprocess.run([str(path),"-NoLogo","-NonInteractive","-NoProfile","-Command",_SCRIPT],
                               input=encoded.encode("ascii"),capture_output=True,timeout=18,
@@ -91,6 +99,6 @@ def read_temperatures(data):
             raise ValueError("系统 OCR 不可用，请检查 Windows 语言包或手工录入温度")
         return temperatures(json.loads(result.stdout.decode("utf-8-sig")))
     except (OSError,subprocess.TimeoutExpired,UnicodeError,json.JSONDecodeError):
-        raise ValueError("Windows OCR 暂不可用，请手动填写") from None
+        raise ValueError("系统 OCR 暂不可用，请手动填写") from None
     finally:
         _LOCK.release()

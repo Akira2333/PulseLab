@@ -24,7 +24,7 @@ function chart(id,series,dual=false){
  const w=box.clientWidth,h=box.clientHeight,ratio=Math.max(1,window.devicePixelRatio);
  can.width=w*ratio;can.height=h*ratio;ctx.scale(ratio,ratio);
  const left=48,right=dual&&series.length>1?48:16,top=17,bottom=34,W=w-left-right,H=h-top-bottom;
- const min=Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
+ const min=id==='cmpPlot'?0:Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
  const max=Math.max(...series.map(s=>s.data[s.data.length-1]?.t||0),min+1);
  const X=t=>left+(t-min)*W/(max-min);
  let axes=dual?series.map(s=>bounds([s])):[bounds(series)];
@@ -46,7 +46,7 @@ function chart(id,series,dual=false){
   }
   ctx.setLineDash([]);let any=false;
   if(id!=='cmpPlot'&&series.length)window.TimeView?.paint(ctx,series[0].data,X,top,h-bottom);
-  series.forEach(({k,data,color},i)=>{
+  series.forEach(({k,data,color,interval},i)=>{
    let segment=[],prior;
    function stroke(){
     if(!segment.length)return;
@@ -64,7 +64,7 @@ function chart(id,series,dual=false){
     segment=[];
    }
    for(const p of data){
-    if(p.break_before||!Number.isFinite(p[k])||(prior&&p.t-prior.t>12))stroke();
+    if(p.break_before||p.splice_before||!Number.isFinite(p[k])||(prior&&p.t-prior.t>Math.max(3,(interval||meta().interval||1)*2.5)))stroke();
     if(Number.isFinite(p[k]))segment.push([X(p.t),Y(p[k],i)]);
     prior=p;
    }
@@ -75,10 +75,10 @@ function chart(id,series,dual=false){
   let t=min+(px-left)/W*(max-min);
   ctx.strokeStyle='#8b9fb886';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,h-bottom);ctx.stroke();
   let html=time(t);
-  series.forEach(({k,data,name,color},i)=>{
+  series.forEach(({k,data,name,color,interval},i)=>{
    const p=closest(data,t);
-   const missing=p&&p.break_before&&t<p.t-.5*(meta().interval||1);
-   const v=p&&!missing&&Math.abs(p.t-t)<=6?p[k]:null;
+   const tolerance=.55*(interval||meta().interval||1);
+   const v=p&&Math.abs(p.t-t)<=tolerance?p[k]:null;
    if(Number.isFinite(v)){ctx.beginPath();ctx.fillStyle=color;ctx.arc(X(p.t),Y(v,i),3.5,0,Math.PI*2);ctx.fill()}
    html+=`<div style="color:${color}">${esc(name)}　${val(v,k)}${p?.simulated?' · 模拟':''}</div>`
   });
@@ -117,11 +117,12 @@ function exportChart(id){
  c.fillStyle=colors[0];c.font='bold 34px Segoe UI';c.fillText('PulseLab',pad,72);
  c.fillStyle='#edf3ff';c.font='bold 38px Microsoft YaHei';c.fillText(pages[page],pad+185,72);
  c.font='25px Microsoft YaHei';c.fillStyle='#a4b4c8';
- c.fillText(page==='compare'?'相对测试时间 · '+metrics[$('cmpMetric').value].join(' ').replace(/ \d$/,''):label(meta()),pad,130,width-2*pad);
+ c.fillText(page==='compare'?'相对测试时间 · '+$('cmpMetric').selectedOptions[0].textContent:label(meta()),pad,130,width-2*pad);
  sets.forEach(({name,color,k},i)=>{c.fillStyle=color;c.fillText('●  '+name+'  ('+metrics[k][1]+')',pad,184+i*42,width-2*pad)});
  c.drawImage(can,pad,top,width-2*pad,out.height-top-100);
  const simulated=sets.some(s=>s.data.some(p=>p.simulated));
+ const cross=sets.some(s=>s.name.includes('iOS 整屏'))&&sets.some(s=>s.name.includes('Android 前台'));
  c.fillStyle=simulated?'#ffbd73':'#97a4ba';
- c.fillText(new Date().toLocaleString()+'     横轴为当前时间轴，缺失数据以断点表示'+(simulated?'   /   含模拟补点，统计包含模拟值':''),pad,out.height-38);
+ c.fillText(new Date().toLocaleString()+'     横轴为当前时间轴，缺失数据以断点表示'+(cross?'   /   整屏与前台仅供趋势观察':'')+(simulated?'   /   含模拟补点，统计包含模拟值':''),pad,out.height-38);
  out.toBlob(b=>download(page+'-'+Date.now()+'.png',b))
 }

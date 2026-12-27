@@ -12,7 +12,7 @@ window.Studio=(()=>{
  function menu(id,items){$(id).innerHTML=[...new Set(items.filter(Boolean))].map(x=>option(x,x)).join('')}
  function defaults(run,h){
   if(run.ios_screen)return {model:h.market_name||run.model,chip:h.soc||'',
-   game:(run.name||'').replace(/^\[iOS 整屏\]\s*/, '')||'无线测试',title:'整屏性能测试',net:'Wi-Fi'};
+   game:(run.name||'').replace(/^\[iOS 整屏\]\s*/, '')||'整屏测试',title:'整屏性能测试',net:iosLink(run,points)};
   const game=appNames[run.package]||run.name?.split(' · ')[0]||run.package||'应用性能';
   return {model:h.market_name||run.model,chip:h.soc||'',game}
  }
@@ -263,7 +263,7 @@ window.Studio=(()=>{
  });
  for(const [name,action] of Object.entries({uncut:'undo',recut:'redo',uncutAll:'restore'}))on(name,()=>cut(action));
  document.addEventListener('keydown',e=>{
-  if(page!=='inspect'||!e.ctrlKey||document.querySelector('dialog[open]')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+  if(page!=='inspect'||!(e.ctrlKey||e.metaKey)||document.querySelector('dialog[open]')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
   if(!['KeyZ','KeyY'].includes(e.code))return;
   e.preventDefault();$(e.shiftKey||e.code==='KeyY'?'recut':'uncut').click()
  });

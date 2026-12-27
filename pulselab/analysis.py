@@ -4,7 +4,7 @@ import statistics
 import time
 from collections import deque
 
-from .ios_energy import IOSPower
+from .ios_energy import IOSPower, scope_fields
 from .sampling import SamplingStats, battery_power, bounded, numeric
 
 
@@ -133,13 +133,18 @@ def summarize(points, interval=1):
     avg = lambda x: round(statistics.mean(x), 3) if x else None
     counted = bool(timing.frame_seconds and not ios.seen and not simulated)
     mean_fps = round(timing.frame_count / timing.frame_seconds, 3) if counted else avg(fps)
-    return dict(samples=samples, simulated_samples=simulated, has_simulated=bool(simulated), ios_screen=ios.seen,
+    stats = timing.result()
+    if ios.seen:
+        # Missing SurfaceFlinger evidence on iOS cannot be reported as zero gaps.
+        stats["sf_gaps"] = None
+    return dict(samples=samples, simulated_samples=simulated, has_simulated=bool(simulated),
                 seconds=round(duration, 3), foreground_s=round(fg_time, 3),
-                wh=round(wh, 6), power_w=round(wh*3600/duration, 4) if duration else None,
+                wh=round(wh, 6) if duration or not ios.seen else None,
+                power_w=round(wh*3600/duration, 4) if duration else None,
                 capacity_mah=statistics.median(caps) if caps else None, fps=mean_fps,
                 fps_method="counted" if counted else "sampled" if fps else None,
                 battery_c=max(temps) if temps else None, cpu_pct=avg(cpus), frame_ms=avg(frames),
-                **timing.result())
+                **scope_fields(ios.seen, ios.transport), **stats)
 
 
 def forecast(scenes, capacity, voltage, usable):

@@ -107,7 +107,8 @@ def interval_report(points, settings, interval=1, start=0, end=None):
         fps_coverage=round(100*len(fps)/expected_fps,2) if expected_fps else None,
         fps_min=min(fps) if fps else None, fps_max=max(fps) if fps else None,
         fps_std=round(statistics.pstdev(fps),3) if fps else None,
-        meet_pct=round(100*sum(x>=settings["target_fps"]*.95 for x in fps)/len(fps),2) if fps else None,
+        meet_pct=(round(100*sum(x>=settings["target_fps"]*.95 for x in fps)/len(fps),2)
+                  if fps and not summary["ios_screen"] else None),
         slow_count=sum(v>=settings["slow_frame_ms"] for v in raw) if raw else None,
         jank_total=sum(column("jank")) if column("jank") else None,
         big_jank_total=sum(column("big_jank")) if column("big_jank") else None,

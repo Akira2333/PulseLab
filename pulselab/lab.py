@@ -10,6 +10,7 @@ from .local_monitor import user_restarted
 from .extensions import definitions, initialize, extend
 from .insights import RULES, RollingFrames, profile, violations
 from .ios import IOSMonitor
+from .host import platform_name, default_home
 from . import hardware
 from . import records
 from .store import Store
@@ -171,6 +172,8 @@ class Lab:
         self.android_serial = check_serial(android_serial) if android_serial else None
         self.adb = Adb(adb_path(base))
         self.apk = base/"PulseLab.apk"
+        if platform_name() == "macos" and (default_home()/"PulseLab.apk").is_file():
+            self.apk = default_home()/"PulseLab.apk"
         if not self.apk.exists():
             self.apk = base/"dist/PulseLab.apk"
         self.store = Store(home/"pulse.db")
@@ -323,7 +326,7 @@ class Lab:
                 devices.append(dict(d,link=b.link if b else "", error=b.error if b else "",
                                     paired=bool(b and b.usb and b.verified), role=b.role if b else "",
                                     monitor=b.activation.message if b and b.verified else ""))
-            return dict(devices=devices,adb=self.adb.path,adb_error=self.adb_error,
+            return dict(platform=platform_name(),devices=devices,adb=self.adb.path,adb_error=self.adb_error,
                         apk=not agent and self.apk.exists(), android_agent=agent,
                         sessions={s:dict(id=r.rid,error=r.error,stopping=r.signal.is_set())
                                   for s,r in self.sessions.items()},

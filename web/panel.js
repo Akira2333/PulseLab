@@ -26,6 +26,13 @@ window.PanelDesk=(()=>{
  }
  function lock(onoff){
   for(const key of inputs)$(key).disabled=onoff;
+  const manual=state.platform==='macos';
+  $('apMeter').querySelector('[value="mk550t"]').disabled=manual;
+  if(manual){
+   if($('apMeter').value==='mk550t')$('apMeter').value='manual';
+   $('apProbe').disabled=true;
+   $('apMeterStatus').textContent='MK550T 自动读取仅支持 Windows。Mac 可逐图案填写或测后补录 nit。'
+  }
   $('dsGo').disabled=false;$('dsGo').textContent=onoff?'停止并退出图案':'开始测试';$('dsGo').className=onoff?'danger':'primary'
  }
  function payload(){
@@ -217,7 +224,7 @@ window.PanelDesk=(()=>{
   if(!levels.length||capturing)return;
   $('dsLevels').value=levels.join(', ');$('apSteps').value=s.apls.join(', ');
   $('dsWarm').value=Math.max(s.warm,14);$('dsN').value=Math.max(s.count,24);
-  $('apMeter').value=s.meter;config();
+  $('apMeter').value=state.platform==='macos'&&s.meter==='mk550t'?'manual':s.meter;config();
   notice('已填入需复测的亮度档。请核实设备和探头位置，开始后将保留原记录并单独归档。');
   $('apSetup').scrollIntoView({block:'start'})
  });

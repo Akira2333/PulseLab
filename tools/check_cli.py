@@ -5,6 +5,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from zipfile import ZipFile
@@ -14,6 +15,9 @@ def check():
     root = Path(__file__).resolve().parents[1]
     desktop = root / "dist/PulseLab.exe"
     cli = root / "dist/PulseLab-CLI.exe"
+    native = len(sys.argv) > 1
+    if native:
+        cli = desktop = Path(sys.argv[1]).resolve()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
@@ -24,8 +28,9 @@ def check():
                                              env=env, encoding="utf8", timeout=30)
             return json.loads(output)["data"]
 
-        proc = subprocess.Popen([desktop, "--headless", "--offline", "--port", port,
-                                 "--home", directory], env=env)
+        command = ([desktop, "--port", port, "serve", "--offline"] if native else
+                   [desktop, "--headless", "--offline", "--port", port])
+        proc = subprocess.Popen([*command, "--home", directory], env=env)
         try:
             deadline = time.monotonic() + 30
             while proc.poll() is None and time.monotonic() < deadline:
@@ -35,6 +40,9 @@ def check():
                 except OSError:
                     time.sleep(.1)
             assert call("list") == []
+            status = call("ios-status")
+            assert status["enabled"] is False and not status["busy"]
+            assert call("state")["platform"] in ("macos", "windows", "other")
             ids = call("examples")
             assert len(ids) == 3 and call("list") == []
             assert call("report", str(ids[0]))["summary"]["samples"] == 181

@@ -1,6 +1,6 @@
 /* Compact desktop shell. Keep the workflow visible on a 720 px display. */
 :root{--side:202px;--focus:#5decc4;--edge:#27313e;--dim:#8a9aaf}
-body{font-family:"Segoe UI Variable","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+body{font-family:-apple-system,"Segoe UI Variable","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif}
 body>aside{z-index:3;padding-inline:13px;background:#10151d}
 .brand{margin:22px 12px 26px;gap:11px;letter-spacing:-.45px}
 .brand img{width:31px}

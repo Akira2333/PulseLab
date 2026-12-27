@@ -34,7 +34,7 @@ window.RecordDesk=(()=>{
   const disabled=r.open?'disabled':'';
   const check=picked.has(r.id)?'checked':'';
   const name=esc(r.name), model=esc(r.model);
-  const scope=esc(r.ios_screen?'iOS 整屏':r.package||'跟随前台');
+  const scope=esc(r.ios_screen?'iOS 整屏'+(r.ios_transport?' · '+iosLink(r):''):r.package||'跟随前台');
   const review=r.open?'监测':r.samples?'复盘':'报告';
   return `<tr data-id="${r.id}">
    <td><input type="checkbox" data-pick="${r.id}" aria-label="选择 ${name} #${r.id}" ${check} ${disabled}></td>
@@ -120,7 +120,7 @@ window.RecordDesk=(()=>{
   updateSelection()
  }
  function empty(){
-  const online=state.devices.some(d=>d.state==='device');
+  const online=state.devices.some(d=>d.state==='device')||!!state.ios?.devices?.length;
   $('welcomeTitle').textContent=demos?'体验完整的测试流程':online?'设备已连接，开始第一轮测试':'还没有测试记录';
   $('welcomeNote').textContent=demos?'创建 3 条合成记录，试用区间分析、性能对比和报告导出。':'采集手机帧率、功耗和温度。每次测试会自动保存在本机，随时可以复盘或导出。';
   $('welcomeAction').innerHTML=demos?icon('plus')+'创建演示记录':online?icon('play')+'开始测试':icon('devices')+'连接设备'
