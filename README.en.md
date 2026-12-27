@@ -1,0 +1,31 @@
+![PulseLab](docs/assets/cover.svg)
+
+# PulseLab
+
+[中文主页](README.md) · [Source releases](https://github.com/Akira2333/PulseLab/releases) · [Android wire protocol](docs/Android上位机接口-v1.md) · [Contributing](CONTRIBUTING.md)
+
+PulseLab is a local Windows workbench for inspecting mobile frame presentation, whole-device discharge power and hardware telemetry. It pairs with an optional Android app over authorized ADB. The desktop UI and detailed technical manuals are in Chinese.
+
+## Start offline
+
+Open PowerShell at the project root on Windows x64. The desktop core uses the Python standard library and opens in Edge or Chrome.
+
+~~~powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe desktop.py --offline
+~~~
+
+To collect data, close the offline instance, install Android SDK Platform-Tools, authorize the device, and pass the first column of `adb devices -l` to `--android-serial`. For discharge measurements, switch to wireless ADB and disconnect external power. Profiles under `%LOCALAPPDATA%\PulseLab` and exported projects can contain device identifiers, app names and screenshots. Keep raw captures private.
+
+## Extend the project
+
+- Run `python -m examples.frame_budget` from the root to try a derived metric. Register trusted processors in [extensions.py](pulselab/extensions.py).
+- For your own Android app, see the [minimal example](examples/android-peer/README.md), [four test vectors](examples/android-peer/vectors.json) and [protocol v1](docs/Android上位机接口-v1.md). The agent listens on device loopback port 39861. The optional LAN sensor endpoint uses 39862. Supply your app ID with `--android-agent`.
+- Run `python -X utf8 -m unittest discover -s tests` for offline tests. JDK 17 enables the JVM harness. The packaged APK test requires a [local Android build](docs/安卓离线重建.md). The Windows build uses `.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt` followed by `.\tools\build_windows.ps1`.
+- See the [module map](docs/architecture.md) for display power, image comparisons, automation and reports.
+
+## Measurement boundaries
+
+Panel Hz, application rendering callbacks and presented FPS describe different events. System permissions and layer visibility affect cross-app metrics. Battery telemetry includes unrelated system load. The matched black-screen baseline estimates incremental power. Synthetic timeline points and optical comparisons require explicit interpretation. The optional iOS worker has only been tested offline.
+
+PulseLab code is [MIT licensed](LICENSE). Read [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing modified builds. Report vulnerabilities through the [security process](SECURITY.md).

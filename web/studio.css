@@ -1,0 +1,74 @@
+#studio{gap:16px}
+.paperTools{border-bottom:1px solid var(--edge);padding:0 0 15px;gap:12px}
+.studioShell{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,23vw,355px);gap:19px;align-items:start}
+.stage{min-width:0;position:sticky;top:12px}
+.sheet{background:#090f18;border-radius:12px;overflow:hidden;border:1px solid #324253;position:relative;box-shadow:0 12px 44px #0003}
+#paper,#paperZoom canvas{display:block;width:100%;aspect-ratio:16/9}
+#paperEmpty{position:absolute;inset:0;display:grid;place-content:center;color:#a4bbce;background:#0c1420}
+.proof{padding:8px 2px 12px}
+.sheetMeta{border-radius:12px;padding:17px 19px;background:#121921;border:1px solid #242f3a}
+#paperAudit{display:grid;grid-template-columns:1fr 1fr;gap:0 22px;padding:9px 0}
+#inspector{padding:18px;overflow:visible}
+#inspector fieldset{padding:0;border:0;min-width:0;margin:0}
+#inspector .tabs{display:flex;gap:8px;border-bottom:1px solid #303c48;margin-bottom:15px}
+#inspector .tabs button{border:0;flex:1;background:none;color:#abbaca;border-radius:0;border-bottom:2px solid transparent;padding:6px 0 13px}
+#inspector .tabs button.active{border-color:var(--green);color:var(--green)}
+#inspector label{font-size:12px;margin:12px 0}
+#inspector input,#inspector select{width:100%;font-size:14px;margin-top:5px;padding:8px 10px}
+#inspector input:not([hidden]){display:block}
+#inspector small,.sheetMeta small{line-height:1.7}
+#inspector .twoFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#inspector .twoFields label{margin-bottom:0}
+#inspector .uploadRow{margin:10px 0;display:flex;align-items:center;gap:7px}
+#inspector .uploadRow button:first-child{text-align:left;justify-content:start;flex:1;white-space:normal;min-width:0;gap:12px;padding:9px 10px;background:#10171f}
+#inspector .uploadRow button:hover{border-color:var(--green)}
+#inspector .uploadRow small{display:block;color:#8a9db1;font-size:11px}
+#inspector .uploadRow i{width:44px;flex-shrink:0;height:46px;background:#202e3a center/contain no-repeat;display:grid;place-content:center;border-radius:6px;color:#a9c6de;font-style:normal;font-size:19px}
+#inspector #heatFiles .uploadRow i{width:76px;height:63px}
+#paperZoom{width:min(96vw,160vh);max-width:97vw;padding:16px}
+#paperZoom canvas{margin-top:10px}
+.editBar{padding:10px 0;margin-top:10px;border-top:1px solid var(--edge)}
+#traces canvas{touch-action:none}
+#cutCount{color:#85d9c4}
+#designStatus{color:var(--green)}
+@media(max-width:1200px){.studioShell{grid-template-columns:minmax(0,1fr) 270px;gap:11px}#inspector{padding:13px}#paperAudit{grid-template-columns:1fr}#monitor .plotCard>.row:first-child{flex-wrap:wrap}#studio .paperTools{flex-wrap:wrap}.paperTools button{padding:8px}}
+@media(max-width:1100px){#monitor .actions{gap:6px;flex-wrap:wrap}.heading{flex-wrap:wrap}.inspection .row{flex-wrap:wrap}}
+
+
+#ocrPick{width:min(92vw,730px)}
+#ocrPick .ocrFrame{display:flex;justify-content:center;background:#091018;margin-bottom:14px;border-radius:8px}
+#ocrPick canvas{display:block;max-width:100%;max-height:43vh;cursor:crosshair;touch-action:none}
+#ocrPick .ocrList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#ocrPick .ocrList button{overflow:hidden;justify-content:flex-start;white-space:normal;word-break:break-all;text-align:left}
+
+
+#inspector .presets{margin-top:16px;padding-top:13px;border-top:1px solid var(--edge);gap:8px}
+#inspector .presets button{flex:1}
+#inspector .tabs{gap:3px}
+#inspector .tabs button{font-size:12px}
+#designMessage:not(:empty){font-size:13px;color:var(--gold);margin-bottom:9px}
+#dataDialog{width:815px;max-height:90vh}
+#dataDialog .stepper{margin:14px 0}
+#dataDialog input{flex:1}
+#dataDialog .dataRows{height:47vh;overflow:auto;margin-top:12px}
+#dataDialog .dataRows div{display:grid;grid-template-columns:42% 1fr;gap:18px;padding:9px 4px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+#dataDialog b{font-size:13px;font-weight:500;color:#bccbdc}
+#dataDialog code{color:#8fe5d5;font:13px/1.5 var(--mono)}
+
+
+#cutDialog{width:min(670px,95vw);padding:25px 28px 21px;background:linear-gradient(125deg,#182330,#121a24 55%);border-color:#36465b}
+#cutDialog h2{font-size:20px;margin:0}
+#cutRange{color:#b4c6d8;margin:5px 0 21px;font-size:14px;font-variant-numeric:tabular-nums}
+.cutChoices{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:22px}
+.cutChoices button{--tone:var(--green);white-space:normal;text-align:left;display:flex;flex-direction:column;gap:13px;align-items:stretch;justify-content:start;background:#101922;border:1px solid #2e4650;padding:20px;border-radius:13px}
+.cutChoices #simulateCut{--tone:#ffc184;border-color:#494039}
+.cutChoices button:hover:enabled,.cutChoices button:focus-visible:enabled{border-color:var(--tone)!important;background:#1b2836}
+.cutChoices button svg{width:100%;height:48px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;color:var(--tone)}
+.cutChoices strong{font-size:17px;color:var(--ink);display:flex;align-items:center;justify-content:space-between}
+.cutChoices strong span{font-size:12px;font-weight:500;color:var(--tone)}
+.cutChoices small{line-height:1.75;font-size:13px;color:#a9bacb}
+.cutChoices b{font-size:14px;color:var(--tone);margin-top:auto;border-top:1px solid #273445;padding-top:14px}
+#cutNote{line-height:1.6;max-width:80%}
+#cutDialog button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+#cutCount[data-simulation="true"]{color:#ffbe77}
+@media(max-width:560px){.cutChoices{grid-template-columns:1fr}.cutChoices button svg{display:none}}

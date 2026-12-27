@@ -1,0 +1,165 @@
+"""Contract tests for the isolated worker. No network probing, USB calls or device pairing."""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from pulselab.ios import _events, ERRORS
+from tools import ios_worker as worker
+
+
+class Client:
+    product_version = "18.3"
+    product_build_version = "DEMO01"
+    display_name = "Test Phone"
+    product_type = "TestPhone1,1"
+    paired = True
+
+    def __init__(self, udid="NOT-A-REAL-UDID", device="iPhone"):
+        self.udid = udid
+        self.all_values = dict(DeviceClass=device, DeviceName="PRIVATE", SerialNumber="SECRET")
+        self.closed = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        await self.close()
+
+    async def close(self):
+        self.closed = True
+
+
+class WirelessPath(unittest.IsolatedAsyncioTestCase):
+    async def test_scan_emits_only_paired_supported_hashes(self):
+        clients=[Client(),Client(),Client("other","AppleTV"),Client("unpaired"),Client("tablet","iPad")]
+        clients[3].paired=False
+
+        async def browse(**options):
+            self.assertEqual(options,dict(only_paired=True,timeout=3))
+            for c in clients:
+                yield "address-not-for-output",c
+
+        with patch.object(worker,"emit") as emit:
+            await worker.scan(SimpleNamespace(browse=browse))
+        self.assertTrue(all(c.closed for c in clients))
+        self.assertEqual([c.args for c in emit.call_args_list],[("device",),("device",),("done",)])
+        serialized=str(emit.call_args_list)
+        for private in ("NOT-A-REAL-UDID","PRIVATE","SECRET","address-not-for-output"):
+            self.assertNotIn(private,serialized)
+        for call in emit.call_args_list[:2]:
+            self.assertEqual(set(call.kwargs),{"id","model","version","build"})
+            self.assertRegex(call.kwargs["id"],"^ios-[0-9a-f]{16}$")
+
+    async def test_wifi_dvt_path_remote_fallback_and_target_validation(self):
+        for mode in ("direct","remote","mismatch","unpaired"):
+            with self.subTest(mode=mode):
+                client,second=Client(),Client()
+                second.paired=mode!="unpaired"
+                calls=[]
+
+                async def connect(**options):
+                    calls.append(("connect",options))
+                    return second
+
+                async def proxy(connection):
+                    calls.append(("proxy",connection))
+                    return "service"
+
+                @asynccontextmanager
+                async def tunnel(**options):
+                    self.assertFalse(options["autopair"])
+                    if "provider_factory" in options:
+                        provider=await options["provider_factory"]()
+                        self.assertEqual(provider,("service",second))
+                        await second.close()
+                        if mode=="remote":
+                            raise OSError
+                    else:
+                        calls.append(("remote",options))
+                        if mode=="unpaired":
+                            raise OSError
+                    yield SimpleNamespace(udid="other" if mode=="mismatch" else client.udid)
+
+                @asynccontextmanager
+                async def dvt(rsd):
+                    calls.append(("dvt",rsd.udid))
+                    yield "DVT"
+
+                @asynccontextmanager
+                async def graphics(server):
+                    self.assertEqual(server,"DVT")
+                    yield "graphics"
+
+                api=SimpleNamespace(connect=connect,proxy=proxy,provider=lambda *args:args,
+                                    tunnel=tunnel,dvt=dvt,graphics=graphics)
+                if mode in ("mismatch","unpaired"):
+                    with self.assertRaises((ValueError,OSError)):
+                        async with worker.graphics_connection(api,client,"selected-address"):
+                            self.fail("wrong target")
+                    self.assertNotIn("dvt",[x[0] for x in calls])
+                else:
+                    async with worker.graphics_connection(api,client,"selected-address") as stream:
+                        self.assertEqual(stream,"graphics")
+                self.assertEqual(calls[0],("connect",dict(hostname="selected-address",udid=client.udid,timeout=4)))
+                if mode in ("remote","unpaired"):
+                    self.assertIn(("remote",dict(serial=client.udid,remotepairing=True,autopair=False)),calls)
+                self.assertTrue(second.closed)
+                self.assertFalse(client.closed)
+
+    async def test_older_os_cannot_initiate_unsupported_tunnel(self):
+        client=Client()
+        client.product_version="17.3.1"
+        with self.assertRaisesRegex(RuntimeError,"unsupported"):
+            async with worker.graphics_connection(None,client,"unavailable"):
+                self.fail("Unsupported OS")
+
+    async def test_failure_of_both_channels_ends_stream(self):
+        latest=SimpleNamespace()
+        with patch.object(worker,"emit") as emit:
+            await asyncio.wait_for(worker.stream(latest,Client(),"local",{},asyncio.Event()),3)
+        self.assertEqual([x.args[0] for x in emit.call_args_list],["connected","error"])
+        self.assertEqual(emit.call_args.kwargs["reason"],"no_channels")
+
+    async def test_battery_boolean_and_unsigned_encoding_preserve_unknowns(self):
+        info=SimpleNamespace(instant_amperage=2**64-700,voltage=3900,level=64,full_charge_capacity=None,
+                             design_capacity=4100,temperature=37)
+        api=SimpleNamespace(decode=lambda raw:info)
+        packet=worker.battery_payload(api,dict(UpdateTime=123,IsCharging=0,ExternalConnected="0"))
+        self.assertIsNone(packet["ma"])
+        self.assertIs(packet["charging"],False)
+        self.assertIsNone(packet["plugged"])
+        self.assertIsNone(worker.battery_payload(api,{}))
+
+
+class WorkerProcess(unittest.TestCase):
+    def invoke(self,body):
+        with tempfile.TemporaryDirectory() as directory:
+            script=Path(directory)/"offline_worker.py"
+            script.write_text(body,encoding="utf-8")
+            with patch.dict("os.environ",{"PULSELAB_TOKEN":"secret-not-to-leak"}):
+                return list(_events(sys.executable,script,threading.Event(),""))
+
+    def test_isolated_child_sees_no_desktop_api_token(self):
+        packets=self.invoke("import json,os,sys\n"
+                            "print(json.dumps(dict(kind='device',token=os.environ.get('PULSELAB_TOKEN'),"
+                            "isolated=sys.flags.isolated,action=sys.argv[1])))\n"
+                            "print(json.dumps(dict(kind='done')))\n")
+        self.assertEqual(packets,[dict(kind="device",token=None,isolated=1,action="scan")])
+
+    def test_unstructured_or_oversize_ipc_is_not_parsed(self):
+        for body in ("print('not json')", "print('x'*17000)", "print('[1]')"):
+            with self.assertRaisesRegex(RuntimeError,ERRORS["network"]):
+                self.invoke(body)
+
+    def test_worker_error_propagates_only_known_reason(self):
+        packet=dict(kind="error",reason="dependencies",details="PRIVATE")
+        with self.assertRaises(RuntimeError) as e:
+            self.invoke("print(%r)" % json.dumps(packet))
+        self.assertEqual(str(e.exception),ERRORS["dependencies"])

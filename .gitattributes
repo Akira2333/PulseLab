@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.zip binary
+*.aar binary
+*.jar binary
+*.png binary
+*.jpg binary
+*.woff2 binary
+android/deps/* linguist-vendored
+licenses/** linguist-vendored
+licenses/**/*.txt -text -whitespace
+licenses/*.txt -text -whitespace
+licenses/**/*.html -text -whitespace

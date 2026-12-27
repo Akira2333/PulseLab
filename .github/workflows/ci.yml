@@ -1,0 +1,63 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows, Android bridge and packaging
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check tracked files and documentation
+        run: python -B tools/check_source.py
+      - name: Run offline regression tests
+        run: python -B -m unittest discover -s tests
+      - name: Verify Android message vectors
+        run: python -B examples/android-peer/vectors.py
+      - name: Run JVM tests and signed loopback bridge
+        run: .\android\build.ps1 -TestsOnly -BridgePython (Get-Command python).Source
+      - name: Validate sample gestures without a device
+        run: python tools/run_scenario.py --serial DEVICE --package com.example.reader --script examples/scroll.json --seconds 60 --count 5 --runs 2 --dry-run
+      - name: Install desktop build tools
+        run: python -m pip install -r requirements-build.txt
+      - name: Package Windows executable
+        run: .\tools\build_windows.ps1 -PythonPath (Get-Command python).Source
+      - name: Test packaged desktop offline
+        run: python tools/check_desktop.py
+
+  web:
+    name: Web and image quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate browser scripts and synthetic fixtures
+        run: |
+          for file in web/*.js tools/*.cjs; do node --check "$file"; done
+          node tools/quality_metrics.cjs
+          node tools/quality_verdict.cjs
+          node tools/quality_review.cjs

@@ -1,0 +1,50 @@
+#fidelity{gap:14px;--qa:#59e5ba;--qb:#8fbaff}
+#fidelity article{padding:18px 20px}
+#fidelity #qEmpty{padding:52px 42px;background:repeating-linear-gradient(120deg,transparent,transparent 15px,#66abda07 16px,transparent 17px),radial-gradient(ellipse at top right,#203b4c,transparent 65%),#111b26;border:1px dashed #425569}
+#qEmpty h2{font-size:26px;margin-top:14px}
+#qEmpty p{font-size:14px;line-height:1.95}
+#qRun{max-width:265px}
+#qScene{max-width:192px;font-size:13px}
+#qMessage{padding:10px 16px;background:#192630;border-left:3px solid var(--blue);color:#adc3d6;line-height:1.7;font-size:13px}
+#qDesk{display:grid;gap:13px;min-width:0}
+#qPool{overflow:auto;padding:0 0 3px;gap:7px}
+#qPool button{flex:none;border-radius:20px;background:none;color:#abbacb;padding:5px 13px;max-width:238px;display:block;text-overflow:ellipsis;overflow:hidden}
+#qPool button.isA{color:var(--qa);background:#16352e;border-color:#27554b}
+#qPool button.isB{color:var(--qb);background:#192b45;border-color:#334e70}
+.qkicker,#qGeom,#qZoom,.qdetail{color:#91a6ba;font:12px/1.6 var(--mono),"Microsoft YaHei"}
+.qkicker{letter-spacing:.12em;color:var(--qa)}
+.qsplit{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#qPair article{padding:12px 14px 10px;overflow:hidden}
+#qPair select{flex:1;background-color:transparent;border-color:transparent;font-size:14px;padding:5px 24px 5px 0}
+#qPair header{background:none;border:0;padding:0 0 10px;gap:10px;height:auto}
+#qPair header b{font:700 13px var(--mono);padding:5px 9px;border-radius:5px;background:#143c35;color:var(--qa)}
+#qPair article+article header b{color:var(--qb);background:#1f3854}
+#qPair button{padding:5px 9px;font-size:12px}
+#qPair canvas,.qsplit canvas,#qWipe canvas{display:block;width:100%;height:auto;border-radius:6px;background:#080e14}
+#qCanvasA{cursor:crosshair;touch-action:none}
+.qdetail{margin-top:7px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.qbottom{display:grid;gap:14px;grid-template-columns:minmax(0,1.15fr) minmax(370px,1fr)}
+.qrail button{padding:7px 12px}
+#qCrops{margin:16px 0 9px;gap:10px}
+#qRegions{gap:6px}
+#qRegions button,#qWipeOpen{padding:4px 9px;font-size:12px}
+#fidelity p{margin:9px 0 0;font-size:12px;line-height:1.7}
+#fidelity table{margin:8px 0 0}
+#fidelity td,#fidelity th{padding:6px 7px;font-size:12px}
+#fidelity td+td{font-family:var(--mono)}
+#fidelity td:nth-child(2){color:var(--qa)}
+#fidelity td:nth-child(3){color:var(--qb)}
+.qscroll{overflow:auto}
+#qDetails{overflow-wrap:anywhere}
+#qWipe{width:min(90vw,1120px)}
+#qWipe canvas{margin:15px 0}
+#qWipe input{width:100%;accent-color:var(--green)}
+@media(max-width:1270px){.qtools,.qrail{gap:8px}.qtools input{width:150px}.qbottom{grid-template-columns:minmax(0,1fr) minmax(345px,1fr)}.heading{flex-wrap:wrap}}
+@media(max-width:1100px){.qbottom{grid-template-columns:1fr}#fidelity .qtools{flex-wrap:wrap}#qCrops canvas{max-height:300px;object-fit:contain}}
+@media(max-height:850px){aside button{height:38px}.brand{margin:15px 10px 21px}.asideBottom{padding-top:17px}nav small:nth-of-type(2){margin-top:14px}}
+
+.qcheck{display:flex!important;flex-direction:row!important;align-items:center;gap:9px;line-height:1.6}.qcheck input{width:16px;height:16px;flex:none;accent-color:#52e4c2}
+.qaudit{margin:16px 0}.qaudit video{width:100%;max-height:410px;background:#060c12;border-radius:10px}.qaudit label{margin:12px 0}.qaudit small{overflow-wrap:anywhere}#qaOffset{width:110px}#qaRows canvas{height:auto;width:32%;margin-right:1%;border-radius:6px}#qaStatus{color:#74dacc;line-height:1.7}#qaRows>div{border-top:1px solid #27333e;padding:6px 0}
+
+
+.dset{display:grid;grid-template-columns:1.5fr 1.2fr .7fr .8fr;gap:16px}.dset>*{min-width:0}.dset input,.dset select{width:100%}.dsChart{margin:16px 0}.dsChart table{width:100%}.dsChart td:last-child,.dsChart th:last-child{white-space:normal;text-align:left}.dsChart p{overflow-wrap:anywhere}#dsPlot{width:100%;height:auto;margin:10px 0;border-radius:12px}#dsNote{color:#a6d8eb}@media(max-width:1200px){.dset{grid-template-columns:1fr 1fr}}

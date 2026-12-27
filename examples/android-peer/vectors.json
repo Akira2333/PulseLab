@@ -1,0 +1,38 @@
+{
+  "test_only": true,
+  "token_utf8": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "cases": [
+    {
+      "target": "/sample",
+      "nonce": "123456789abcdef0123456789abcdef0",
+      "request_signature": "644e3cc6b912a5c256ad7a98c397437c2131c0b240074c5b3a46705009155803",
+      "response_body_utf8": "{\"ok\":true,\"protocol\":1,\"role\":\"monitor\",\"elapsed_ms\":1000,\"ip\":\"\",\"charging\":false,\"battery_status\":3,\"voltage_mv\":4000,\"current_raw_ma\":-750,\"wants_preview\":true,\"preview_ms\":1000,\"local_capable\":false,\"label\":\"联调样本\"}",
+      "response_content_length": 227,
+      "response_signature": "39f8c5c915972663b4ca74d99649da7e8155e091a244030657bbf184132f0d7d"
+    },
+    {
+      "target": "/sample?empty=1",
+      "nonce": "123456789abcdef0123456789abcdef1",
+      "request_signature": "b5851c26f6ca0aa9ecd79f3c87b47640ca5c98e7d195ae8937583e9e17d5fb69",
+      "response_body_utf8": "{\"ok\":true,\"protocol\":1,\"role\":\"monitor\",\"elapsed_ms\":2000,\"ip\":\"\",\"charging\":false,\"battery_status\":3,\"voltage_mv\":4000,\"current_raw_ma\":-750,\"wants_preview\":true,\"preview_ms\":1000,\"local_capable\":false,\"label\":\"联调样本\"}",
+      "response_content_length": 227,
+      "response_signature": "81df71cc73ca8a9cbb33b5831f8aa035dcb4394b12a1aac122e307a626f0a237"
+    },
+    {
+      "target": "/sample?fps=59.25&cpu=28.00&hold=2500&pkg=io.pulselab.example",
+      "nonce": "123456789abcdef0123456789abcdef2",
+      "request_signature": "56fa9ab68757c048379b87a2905becb0d20cc27cce3a59a1c544927929bc55e2",
+      "response_body_utf8": "{\"ok\":true,\"protocol\":1,\"role\":\"monitor\",\"elapsed_ms\":3000,\"ip\":\"\",\"charging\":false,\"battery_status\":3,\"voltage_mv\":4000,\"current_raw_ma\":-750,\"wants_preview\":true,\"preview_ms\":1000,\"local_capable\":false,\"label\":\"联调样本\"}",
+      "response_content_length": 227,
+      "response_signature": "556ddc5bea4022b5224a1870f9ec9735fa43d29590c705e66c1d860c3444efd2"
+    },
+    {
+      "target": "/sample?hold=0",
+      "nonce": "123456789abcdef0123456789abcdef3",
+      "request_signature": "7a9797661f22e9ea959e55b85f1691da8c114314418b948ea10e36aadba79c8b",
+      "response_body_utf8": "{\"ok\":true,\"protocol\":1,\"role\":\"monitor\",\"elapsed_ms\":4000,\"ip\":\"\",\"charging\":false,\"battery_status\":3,\"voltage_mv\":4000,\"current_raw_ma\":-750,\"wants_preview\":true,\"preview_ms\":1000,\"local_capable\":false,\"label\":\"联调样本\"}",
+      "response_content_length": 227,
+      "response_signature": "1ebcc2a7c5a7dd26f213e2eb0383cdf8c8dcd9a5db9b859679d1b85eb06c215e"
+    }
+  ]
+}

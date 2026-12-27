@@ -1,0 +1,368 @@
+"""Read a single PulseLab SQLite session and export a standalone printable report."""
+import argparse
+import contextlib
+from datetime import datetime
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from pulselab.analysis import numeric, battery_power
+from pulselab.projects import read_view, VIEW_FIELDS
+from pulselab.insights import RULES, profile, interval_report
+
+
+def read_session(database, run_id, start=0, end=None):
+    """Snapshot an existing database without Store initialization, including WAL rows."""
+    if not numeric(start) or not 0 <= start <= 1e9 or (
+            end is not None and (not numeric(end) or not start <= end <= 1e9)):
+        raise ValueError("开始和结束时间应为非负秒数，结束时间不得早于开始时间")
+    file = Path(database).resolve(strict=True)
+    with contextlib.closing(sqlite3.connect(file.as_uri()+"?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        row = conn.execute("SELECT id,name,model,package,started,interval,demo,stats IS NULL AS live "
+                           "FROM runs WHERE id=?", (run_id,)).fetchone()
+        if not row:
+            raise ValueError("没有此编号的会话")
+        config = conn.execute("SELECT profile,hardware FROM config WHERE run=?", (run_id,)).fetchone() \
+            if "config" in tables else None
+        hardware = json.loads(config["hardware"] or "{}") if config else {}
+        settings = profile(json.loads(config["profile"] or "{}") if config else {})
+        # Replay before filtering. A deleted segment changes the timestamps of
+        # later marks, and a simulation needs support outside the export range.
+        view = read_view(conn, run_id, interval=row["interval"])
+        def selected(item):
+            return start <= item["t"] and (end is None or item["t"] <= end)
+        marks = [mark for mark in view["marks"] if selected(mark)]
+        points = [point for point in view["points"] if selected(point)]
+        for point in points:
+            if point.get("ios_sample") != 1:
+                point["power_w"] = battery_power(point)
+    if not points:
+        raise ValueError("区间内没有采样记录")
+    report = interval_report(points, settings, row["interval"], start, end)
+    report.update({key: view[key] for key in VIEW_FIELDS})
+    report.update(run=dict(row), hardware=hardware, marks=marks, points=points,
+                  exclusions=view["exclusions"])
+    return report
+
+
+# Never serialize raw records, layer names, serials, device keys, other foreground
+# packages or network endpoints. Sanitize even short labels that a user may paste.
+PRIVATE = re.compile(
+    r"(?i)(?:\b(?:uid|serial|serialno|sn|imei|ip)\b|序列号)\s*[:=：]?\s*[\w.:\-\[\]]+"
+    r"|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::\d+)?"
+    r"|(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}"
+    r"|[a-z][\w-]*(?:\.[a-z][\w-]*)+"
+    r"|(?<![a-z0-9])[a-f0-9]{8,}(?![a-z0-9])"
+    r"|(?<![a-z0-9])[a-z0-9]{12,}(?![a-z0-9])")
+
+
+def safe(value):
+    if value is None or value == "":
+        return "—"
+    return escape(PRIVATE.sub("〔已隐藏〕", str(value))[:150])
+
+
+def number(x, places=1, unit=""):
+    return (f"{x:.{places}f}" + (" "+unit if unit else "")) if numeric(x) else "—"
+
+
+def clock(t):
+    ticks = round(t*100)
+    return "%02d:%02d.%02d" % (ticks//6000, ticks//100 % 60, ticks % 100)
+
+
+def pairs(items):
+    return '<dl>' + "".join(f"<div><dt>{key}</dt><dd>{value}</dd></div>"
+                            for key,value in items) + "</dl>"
+
+
+PALETTE = ("#59e5ba", "#ad97ff", "#ffba72", "#68b3ff")
+PLOTS = (
+    ("呈现帧率", "FPS", (("fps","SurfaceFlinger"),)),
+    ("帧时间", "ms", (("frame_ms","平均"), ("frame_p95_ms","P95"), ("frame_max_ms","最长"))),
+    ("处理器负载", "%", (("cpu_pct","整机 CPU"), ("app_cpu_pct","应用 CPU"), ("gpu_pct","GPU"))),
+    ("应用内存", "MiB", (("app_mem_mb","PSS"), ("app_rss_mb","RSS"))),
+    ("温度", "°C", (("battery_c","电池"), ("skin_c","表面"), ("cpu_c","CPU"), ("gpu_c","GPU"))),
+    ("整机放电功耗", "W", (("power_w","电池端估算"),)),
+    ("电池净电流", "mA", (("current_ma","负值为放电"),)),
+    ("电池电压", "mV", (("voltage_mv","电池端"),)),
+)
+IOS_PLOTS = (
+    ("整屏帧率", "FPS", (("fps","Core Animation"),)),
+    ("电池放电趋势", "W", (("power_w","新读数估算"),)),
+    ("剩余电量", "%", (("battery_pct","设备报告"),)),
+    ("电池温度", "°C", (("battery_c","电池诊断"),)),
+    PLOTS[-2], PLOTS[-1],
+)
+
+
+def compact(segment):
+    """Retain extrema per horizontal pixel for long, uninterrupted sample runs."""
+    if len(segment) <= 1200:
+        return segment
+    groups = {}
+    for x,y in segment:
+        groups.setdefault(int(x), []).append((x,y))
+    output = []
+    for values in groups.values():
+        output.extend(sorted({values[0], values[-1], min(values,key=lambda p:p[1]),
+                              max(values,key=lambda p:p[1])}))
+    return output
+
+
+def plot(spec, data):
+    title, unit, lines = spec
+    points, marks = data["points"], data["marks"]
+    first, last = points[0]["t"], points[-1]["t"]
+    samples = [p[key] for p in points if p.get("is_foreground") is True
+               for key,_ in lines if numeric(p.get(key))]
+    header = f'<article class="chart"><h3>{title} <small>{unit}</small></h3>'
+    if not samples:
+        if lines[0][0] == "power_w":
+            msg = "缺少有效放电读数。外部供电、模拟电池或电流方向不明时不估算整机功率。"
+        elif data["summary"].get("ios_screen"):
+            msg = "所选区间缺少该指标的有效读数。请检查无线连接和系统支持情况。"
+        else:
+            msg = "当前区间无有效前台读数，请核对前台状态与设备支持情况。"
+        return header + f'<div class="missing">{msg}</div></article>'
+    low, high = min(samples), max(samples)
+    if low == high:
+        pad = max(.1,abs(low)*.03)
+    else:
+        pad = (high-low)*.07
+    low, high = low-pad, high+pad
+
+    def x(t):
+        return 65 + 500 * (t-first)/(last-first) if last>first else 315
+
+    def y(v):
+        return 145 - 130 * (v-low)/(high-low)
+
+    legend, paths = [], []
+    digits = 2 if high-low<3 else 1 if high-low<40 else 0
+    for n in range(4):
+        v = low+(high-low)*n/3
+        paths.append(f'<path d="M65 {y(v):.1f}H565" class="grid"/>'
+                     f'<text x="57" y="{y(v)+4:.1f}" text-anchor="end">{number(v,digits)}</text>')
+    for i,t in enumerate([first,(first+last)/2,last] if last>first else [first]):
+        anchor = ("start","middle","end")[i] if last>first else "middle"
+        paths.append(f'<text x="{x(t):.1f}" y="171" text-anchor="{anchor}">{clock(t)}</text>')
+    for i,point in enumerate(points):
+        if point.get("splice_before"):
+            paths.append(f'<path d="M{x(point["t"]):.1f} 15V145" stroke="#59e5ba" opacity=".6"/>')
+        if not point.get("simulated") or (i and points[i-1].get("simulated")):
+            continue
+        j = i
+        while j+1 < len(points) and points[j+1].get("simulated"):
+            j += 1
+        left = x((points[i-1]["t"]+point["t"])/2 if i else first)
+        right = x((points[j+1]["t"]+points[j]["t"])/2 if j+1 < len(points) else last)
+        paths.append(f'<rect x="{left:.2f}" y="15" width="{max(2,right-left):.2f}" '
+                     'height="130" fill="#ffb555" opacity=".15"/>')
+    for mark in marks:
+        if first <= mark["t"] <= last:
+            paths.append(f'<path d="M{x(mark["t"]):.1f} 15V145" class="mark"/>')
+    gap = max(3, data["run"]["interval"] * 2.5)
+    for i,(key,name) in enumerate(lines):
+        segments = []
+        previous = None
+        for point in points:
+            if point.get("is_foreground") is not True or not numeric(point.get(key)):
+                previous = None
+                continue
+            if (previous is None or point.get("break_before") or
+                    (point.get("ios_sample") and point.get("splice_before")) or not 0 < point["t"]-previous["t"] <= gap
+                    or point.get("foreground") != previous.get("foreground")):
+                segments.append([])
+            segments[-1].append((x(point["t"]), y(point[key])))
+            previous = point
+        if not segments:
+            continue
+        color = PALETTE[i]
+        legend.append(f'<span><b style="color:{color}">●</b> {name}</span>')
+        for segment in segments:
+            if len(segment)==1:
+                px,py=segment[0]
+                paths.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.7" fill="{color}"/>')
+            else:
+                coords=" ".join(f"{px:.2f},{py:.2f}" for px,py in compact(segment))
+                paths.append(f'<polyline points="{coords}" stroke="{color}"/>')
+    return (header + '<div class="legend">'+"".join(legend)+'</div>'
+            + f'<svg viewBox="0 0 580 184" role="img" aria-label="{title}时间轴">'
+            + "".join(paths) + "</svg></article>")
+
+
+STYLE = """
+*{box-sizing:border-box}body{margin:0;color:#edf2f8;background:#0c1016;
+font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:auto;padding:32px}header,.head,.legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #2a3543;padding-bottom:16px}
+header strong{font-size:21px}strong span,.accent{color:#59e5ba}
+.status{color:#ffcb91;font-size:13px}h1{font-size:28px;margin:24px 0 4px}h2{font-size:18px;margin:28px 0 12px}
+h3{margin:0;font-size:15px}p,small,dt,.legend,footer,.missing{color:#a2b1c4}
+p{margin:4px 0 15px}article,dl,table{border:1px solid #283241;background:#151b24;border-radius:12px}
+article{padding:18px;min-width:0;break-inside:avoid}.charts,.stats,dl{display:grid;gap:14px}
+.charts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stats,dl{grid-template-columns:repeat(4,minmax(0,1fr))}.stats strong{display:block;font-size:24px;margin-top:5px}
+dl{padding:18px 20px;margin:10px 0;gap:16px 18px;break-inside:avoid}dt{font-size:12px}dd{margin:2px 0 0;overflow-wrap:anywhere}
+.legend{font-size:12px;min-height:22px;margin:5px 0 2px}.legend b{font-size:15px}
+svg{display:block;width:100%}text{font:13px Consolas,monospace;fill:#a2b1c4}
+.grid{stroke:#303a49;stroke-dasharray:4 4}.mark{stroke:#ffba72;stroke-dasharray:3 3}
+polyline{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+.missing{display:grid;place-items:center;padding:35px 15px;min-height:170px}
+table{border-spacing:0;width:100%;text-align:left}td,th{padding:10px 15px;border-bottom:1px solid #2a3543}
+tr{break-inside:avoid}tr:last-child td{border:none}.tags{display:flex;flex-wrap:wrap;gap:12px}
+.tags span{border:1px solid #364153;border-radius:8px;padding:7px 12px}
+footer{margin-top:24px;font-size:12px}
+@media screen and (max-width:800px){main{padding:16px}.charts{grid-template-columns:1fr}.stats,dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@page{size:A4;margin:12mm}
+@media print{body{background:white;color:#142433;font-size:10pt}main{padding:0}article,dl,table{background:white;border-color:#d4dce7}
+article,dl{padding:9px}p,small,dt,.legend,footer,.missing{color:#435970}text{fill:#44596b}.grid{stroke:#c8d1dd}
+strong span,.accent,.status{color:#116451}.legend b,polyline,circle{filter:brightness(.68);print-color-adjust:exact}
+.stats strong{font-size:15pt}.charts,.stats,dl{gap:8px}h1{font-size:18pt}h2{margin-top:14px;break-after:avoid}
+h3{font-size:11pt}td,th{padding:6px 8px;border-color:#c9d2dc}.missing{min-height:95px}
+.charts{break-inside:auto}.timeline{break-before:page}}
+"""
+
+
+def render(data):
+    s,r,h = data["summary"],data["run"],data["hardware"]
+    ios = s.get("ios_screen")
+    model = h.get("market_name") or h.get("model") or (r["model"] if r["demo"] else None)
+    title = safe(r["name"])
+    stamp = datetime.fromtimestamp(r["started"]).strftime("%Y-%m-%d %H:%M:%S")
+    status = "合成演示数据" if r["demo"] else "采集中快照" if r["live"] else "设备采集"
+    if data.get("splice_count"):
+        status += f' · 时间轴已拼接 {data["splice_count"]} 次'
+    if s.get("simulated_samples"):
+        status += f' · 含模拟补点 {s["simulated_samples"]} 个，统计含模拟值'
+    elif data.get("has_simulated"):
+        status += ' · 工程含模拟补点，当前选区未包含模拟点'
+    cards = (("平均呈现帧率", "fps", 2, "FPS"), ("1% Low", "low_1_fps", 2, "FPS"),
+             ("P99 帧时间", "p99_ms", 2, "ms"), ("平均放电功耗", "power_w", 3, "W"))
+    if ios:
+        status += " · iOS 整屏 / Wi-Fi"
+        cards = (("整屏平均帧率", "fps", 2, "FPS"), ("有效帧率读数", "fps_count", 0, "次"),
+                 ("放电功率读数", "power_samples", 0, "次"), ("电池端平均功率估算", "power_w", 3, "W"))
+    summary = "".join(f'<article><small>{label}</small><strong class="accent">'
+                      f'{number(s[k],digits,unit)}</strong></article>' for label,k,digits,unit in cards)
+    details = pairs((
+        ("累计前台时长",number(s["foreground_s"],2,"秒")),
+        ("有效放电时长",number(s["seconds"],2,"秒")),
+        ("放电能量",number(s["wh"] if s["seconds"] else None,5,"Wh")),
+        ("每帧能耗",number(s["mj_per_frame"],2,"mJ")),
+        ("有效帧间隔数",s["intervals"]),("帧率样本覆盖率",number(s["fps_coverage"],1,"%")),
+        ("目标达成率",number(s["meet_pct"],1,"%")),("帧率标准差",number(s["fps_std"],2,"FPS")),
+        ("卡顿 / 严重卡顿",number(s["jank_total"],0)+" / "+number(s["big_jank_total"],0)),
+        ("慢帧数量",number(s["slow_count"],0)),("帧记录缺失窗口",s["sf_gaps"]),
+        ("内存缓存样本",s["cached_pss"]),("平均整机 CPU",number(s["cpu_pct"],1,"%")),
+        ("平均 GPU",number(s["gpu_pct"],1,"%")),("应用 PSS 峰值",number(s["app_mem_max"],1,"MiB")),
+        ("电池温度峰值",number(s["battery_c"],1,"°C")),
+    ))
+    hardware = pairs((
+        ("设备",safe(model)), ("Android / API",safe(h.get("android"))+" / "+safe(h.get("api"))),
+        ("处理器",safe(h.get("soc"))),("GPU",safe(h.get("gpu"))),
+        ("CPU 规格",safe(h.get("clusters"))),("屏幕分辨率",safe(h.get("resolution"))),
+        ("系统内存",number(h.get("ram_gb"),2,"GiB")),("满充容量",number(s["capacity_mah"],0,"mAh")),
+        ("目标应用",escape(r["package"]) if r["package"] and re.fullmatch(
+            r"[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+",r["package"]) else "跟随前台"),
+        ("应用版本",escape(h["app_version"]) if isinstance(h.get("app_version"),str)
+         and re.fullmatch(r"\d+(?:\.\d+){0,5}",h["app_version"]) else "—"),
+        ("采样周期",number(r["interval"],1,"秒")),("平均系统亮度",number(s["brightness_pct"],2,"%")),
+    ))
+    labels = "".join(f'<span>{clock(m["t"])}　{safe(m["label"])}</span>' for m in data["marks"])
+    rows = "".join(f'<tr><td>{clock(e["start"])}</td><td>{clock(e["end"])}</td>'
+                   f'<td>{safe(e["name"])}</td><td>{int(e["count"])}</td></tr>' for e in data["events"])
+    events = ('<table><thead><tr><th>开始</th><th>结束</th><th>类型</th><th>样本数</th></tr></thead>'
+              f'<tbody>{rows}</tbody></table>' if rows else '<p>所选区间没有记录到异常事件。</p>')
+    settings = pairs((meta[3],f'{data["profile"][k]} {meta[4]}') for k,meta in RULES.items())
+    charts = "".join(plot(spec,data) for spec in (IOS_PLOTS if ios else PLOTS))
+    supply = sum(p.get("charging") is True and p.get("is_foreground") is True for p in data["points"])
+    inverted = sum(p.get("current_inverted") is True and p.get("is_foreground") is True for p in data["points"])
+    polarity = (f"<p>{inverted} 个前台点的 BatteryManager 原始电流为正，手机明确报告断电放电。已按放电方向校正，原始电流保存在样本中。</p>" if inverted else "")
+    coverage = f'{s["active"]} 个处于前台，{supply} 个前台点有外部供电。'
+    policy = "目标达成率为呈现帧率达到目标值 95% 的有效样本占比。1% Low 按最慢 1% 的帧间隔均值换算，少于 100 个间隔时不计算。横线表示缺少有效数据。"
+    timeline = "前台时间轴"
+    legend = "断点表示缺样或前台变化。绿色实线表示拼接处，琥珀色底表示模拟补点。"
+    footer = "相邻有效前台放电样本按时间积分。整机功耗含屏幕、后台服务和采集开销。外接电源状态下的电池净电流无法代表整机输入功率。帧率差异仅供复核，不能单独证明插帧或上报异常。"
+    if ios:
+        coverage = f'{s["active"]} 个含有效响应，{supply} 个报告外部供电或充电。'
+        policy = ("Core Animation 反映整屏合成活动，包含系统界面。无法归属某个应用，"
+                  "也无法计算逐帧时间、1% Low 或每帧能耗。电池功率按新读数估算，空缺表示证据不足。")
+        timeline = "整屏时间轴"
+        legend = "绿色实线表示拼接处。孤立点表示单次读数，不重复填充旧值。"
+        footer = ("只在供电状态明确且连续、电池与主机时钟间隔一致的相邻更新之间按梯形法积分。"
+                  "电池低频趋势包含采集和背景开销，不能用于预测续航，也不能据此判定插帧。")
+        details = pairs((
+            ("有效采集时长",number(s["foreground_s"],2,"秒")),
+            ("有效放电时长",number(s["seconds"],2,"秒")),
+            ("覆盖区间能量估算",number(s["wh"] if s["seconds"] else None,5,"Wh")),
+            ("电池温度峰值",number(s["battery_c"],1,"°C")),
+            ("整屏帧率最低值",number(s["fps_min"],2,"FPS")),
+            ("整屏帧率最高值",number(s["fps_max"],2,"FPS")),
+            ("帧率标准差",number(s["fps_std"],2,"FPS")),
+            ("有效响应中帧率占比",number(s["fps_coverage"],1,"%")),
+        ))
+        hardware = pairs((("设备",safe(model)), ("系统",safe(h.get("rom"))),
+                          ("连接","Wi-Fi"), ("采样范围","整屏与整机电池")))
+        settings = pairs((RULES[k][3],f'{data["profile"][k]} {RULES[k][4]}')
+                         for k in ("fps_floor","temp_ceiling"))
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>PulseLab · {title}</title><style>{STYLE}</style></head><body><main>
+<header><strong>Pulse<span>Lab</span>　<span>性能分析</span></strong>
+<span class="status">{status}　/　会话 #{r["id"]}</span></header>
+<h1>{title}</h1><p>{stamp} 开始　·　{clock(s["start"])} 至 {clock(s["end"])}　
+·　{len(data["points"])} 个采样点，其中 {coverage}</p>
+<div class="stats">{summary}</div>{details}{polarity}
+<p>{policy}</p>
+<h2>设备与环境</h2>{hardware}
+<h2>场景标记</h2><div class="tags">{labels or '<p>区间内未添加场景标记。</p>'}</div>
+<h2 class="timeline">{timeline}</h2><p>横轴为当前时间轴的分钟和秒。竖虚线代表场景标记。{legend}</p>
+<div class="charts">{charts}</div>
+<h2>采集与告警阈值</h2>{settings}
+<h2>异常记录</h2>{events}
+<footer>{footer}此文件可离线阅读和打印。</footer>
+</main></body></html>"""
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="按会话与时段导出独立 HTML 性能报告")
+    default = Path(os.environ.get("LOCALAPPDATA",Path.home())) / "PulseLab" / "pulse.db"
+    parser.add_argument("--db", type=Path, default=default, help="PulseLab SQLite 会话库")
+    parser.add_argument("--id", type=int, required=True, help="会话编号")
+    parser.add_argument("--start", type=float, default=0, help="起点秒数，包含边界")
+    parser.add_argument("--end", type=float, help="终点秒数，包含边界")
+    parser.add_argument("--output", "--out", "-o", type=Path, help="输出 HTML 文件路径")
+    parser.add_argument("--force", action="store_true", help="覆盖同名 HTML 文件")
+    args = parser.parse_args(argv)
+    destination = args.output or Path("PulseLab-%d.html" % args.id)
+    if destination.suffix.lower() not in (".htm",".html") or (
+            destination.exists() and destination.samefile(args.db)):
+        parser.error("请指定独立的 .html 输出文件")
+    try:
+        data = read_session(args.db, args.id, args.start, args.end)
+        html = render(data)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("w" if args.force else "x", encoding="utf-8") as f:
+            f.write(html)
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error) as exc:
+        parser.error(str(exc))
+    print(destination)
+    return 0
+
+
+if __name__ == "__main__":
+    main()

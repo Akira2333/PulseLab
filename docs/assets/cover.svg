@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="262" viewBox="0 0 1200 262" role="img" aria-labelledby="title desc">
+  <title id="title">PulseLab · Mobile Performance and Power</title>
+  <desc id="desc">PulseLab brand mark and two illustrative signal traces on a dark oscilloscope grid.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".36"><stop stop-color="#0a161b"/><stop offset="1" stop-color="#0d2330"/></linearGradient>
+    <linearGradient id="area" x2="0" y2="1"><stop stop-color="#58eac0" stop-opacity=".22"/><stop offset="1" stop-color="#58eac0" stop-opacity=".005"/></linearGradient>
+    <pattern id="grid" width="40" height="30" patternUnits="userSpaceOnUse"><path d="M40 0H0V30" fill="none" stroke="#29434c" stroke-width="1"/></pattern>
+    <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".38" stop-color="white"/><stop offset=".9" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+    <mask id="edge"><rect x="460" y="10" width="740" height="242" fill="url(#fade)"/></mask>
+    <path id="trace" d="M480 153H543L563 141L592 147L627 140L641 144L660 99L668 108L673 98L683 105L690 92L705 96L712 86L720 102L729 95L745 97L754 89L761 113L770 95L787 101L801 94L813 111L826 95L844 101L858 92L868 133L878 117L888 121L900 64L922 70L938 63L949 74L967 62L980 68L992 61L1010 69L1025 63L1038 84L1052 62L1068 75L1080 66L1098 68L1116 62L1134 84L1154 66L1190 70"/>
+  </defs>
+  <rect width="1200" height="262" rx="20" fill="url(#bg)"/>
+  <g mask="url(#edge)">
+    <rect x="480" y="30" width="700" height="210" fill="url(#grid)"/>
+    <path d="M480 153H543L563 141L592 147L627 140L641 144L660 99L705 96L745 97L787 101L826 95L858 92L868 133L888 121L900 64L922 70L967 62L1010 69L1052 62L1080 66L1116 62L1154 66L1190 70V240H480Z" fill="url(#area)"/>
+    <use href="#trace" fill="none" stroke="#5de9bd" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M480 200H590Q630 200 665 167T751 165T814 162T865 171T921 142T1002 148T1067 141T1140 150H1200" fill="none" stroke="#68bafa" stroke-width="3"/>
+    <path d="M967 30V230" stroke="#d1fff6" stroke-width="1.2" stroke-dasharray="4 5" opacity=".6"/>
+    <circle cx="967" cy="62" r="13" fill="#53e9ba" fill-opacity=".16"/>
+    <circle cx="967" cy="62" r="5.5" fill="#53e9ba" stroke="#0a161b" stroke-width="2"/>
+  </g>
+  <g transform="translate(60 65) scale(2.1)">
+    <rect width="40" height="40" rx="12" fill="#59e5ba"/>
+    <path d="M6 21h7l4-11 6 21 4-14 2 4h5" fill="none" stroke="#091b18" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.2"/>
+  </g>
+  <text x="166" y="136" fill="#f1fafb" font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="84" letter-spacing="-4">Pulse<tspan fill="#59e5ba">Lab</tspan></text>
+  <text x="64" y="198" font-family="Consolas,monospace" font-size="18" letter-spacing="2.2" fill="#afc9d1">MOBILE PERFORMANCE &amp; POWER</text>
+  <g font-family="Consolas,monospace" font-size="14" letter-spacing="1.5">
+    <circle cx="932" cy="216" r="4" fill="#5de9bd"/><text x="946" y="221" fill="#a5f4d9">FPS</text>
+    <circle cx="1018" cy="216" r="4" fill="#68bafa"/><text x="1032" y="221" fill="#a3d4ff">POWER</text>
+  </g>
+</svg>

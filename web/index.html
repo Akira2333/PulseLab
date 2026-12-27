@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseLab · 移动性能实验室</title><link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/style.css"><script src="/timeview.js" defer></script><script src="/app.js" defer></script><script src="/insights.js" defer></script>
+<link rel="stylesheet" href="/studio.css"><link rel="stylesheet" href="/thermal.css">
+<script src="/evidence.js" defer></script><script src="/ocr.js" defer></script><script src="/poster.js" defer></script><script src="/thermal.js" defer></script><script src="/studio.js" defer></script>
+<link rel="stylesheet" href="/quality.css"><script src="/quality-engine.js" defer></script><script src="/quality-report.js" defer></script><script src="/quality.js" defer></script>
+<script src="/quality-verdict.js" defer></script><script src="/quality-audit.js" defer></script>
+<script src="/ios.js" defer></script>
+<script src="/display.js" defer></script>
+<link rel="stylesheet" href="/panel.css"><script src="/panel-plot.js" defer></script><script src="/panel.js" defer></script>
+</head>
+<body>
+<aside><div class="brand"><img src="/logo.svg" alt=""><span>Pulse<span>Lab</span></span></div>
+<nav id="nav"></nav>
+<div class="asideBottom"><button id="guide" data-icon="help">使用指南</button><button id="quit" data-icon="exit">退出程序</button>
+<footer><span class="led"></span><span>本地服务</span><small id="version"></small></footer></div></aside>
+<main>
+<header><div class="crumb"><span>工作台</span><i data-icon="right"></i><b id="current"></b></div>
+<div class="actions"><button id="deviceCount" class="bare"></button><span class="separator"></span><button id="connect" data-icon="plus">连接设备</button></div></header>
+<div class="page">
+<div class="row between heading"><div class="row"><h1 id="title"></h1><span id="mode"></span></div>
+<div class="actions"><select id="history" title="选择测试会话"></select><button id="qualityEntry" hidden>画质对比</button><button id="new" class="primary" data-icon="play">新建测试</button></div></div>
+<div id="status" hidden></div>
+<section id="monitor">
+<div class="metrics" id="cards"></div>
+<div class="split mainGrid">
+<article class="plotCard"><div class="row between"><h2>性能趋势</h2><div class="actions">
+<button id="analyze">区间分析</button><button id="fromMonitor" title="生成游戏实测海报">设计报告</button>
+<div class="seg" id="span"><button data-s="60">1 分钟</button><button data-s="300">5 分钟</button><button data-s="0" class="sel">全部</button></div>
+<button class="square" id="savePlot" data-icon="download" title="导出趋势图 PNG" aria-label="导出趋势图"></button></div></div>
+<div class="row legend"><span class="dot"></span><select id="m1"></select><span class="dot second"></span><select id="m2"></select></div>
+<div class="chart" id="mainPlot"></div>
+<small>停止测试后可在图上拖动框选，进入区间分析剔除数据。均值仅统计前台。</small>
+</article>
+<article class="deviceCard"><div class="row between"><h2>测试概览</h2><i data-icon="phone"></i></div><div id="summary"></div></article>
+</div>
+<article><div class="row between"><h2>指标详情</h2><div class="actions"><div class="seg" id="category"></div>
+<button id="csv" data-icon="download">导出 CSV</button></div></div><div id="details"></div></article>
+</section>
+<section id="inspect" hidden>
+<article class="inspection">
+ <div class="row between wrap"><h2>同步时间轴</h2><div class="row wrap">
+ <button id="capture" data-icon="phone">截取手机画面</button>
+ <button id="markBtn" data-icon="plus">标记场景</button>
+ <button id="reportCsv">区间 CSV</button><button id="reportJson">JSON</button>
+ <button id="reportHtml" data-icon="download" class="primary">导出 HTML</button>
+ </div></div>
+ <div class="ruler row between wrap"><div id="traceControls" class="row wrap"></div><div class="row"><input id="fromSec" type="number" step=".001" min="0" aria-label="开始秒数" value="0"><span>至</span><input id="toSec" type="number" step=".001" min="0" aria-label="结束秒数"><span>秒</span><button id="applyRange">选取</button><button id="whole">全程</button></div></div>
+ <div id="markRow" class="row wrap"></div>
+ <div id="traces"></div>
+ <div class="editBar row between wrap"><div class="row wrap"><button id="cut" class="danger" data-icon="trash" disabled>剔除选区</button><button id="uncut" title="Ctrl + Z" disabled>撤销</button><button id="recut" title="Ctrl + Y" disabled>重做</button><button id="uncutAll" disabled>全部恢复</button>
+ <small id="cutCount"></small></div><button id="viewSample">样本明细</button><button id="fromInspect" data-icon="studio" class="primary">设计报告</button></div>
+ <div class="row between wrap"><small>框选后点「剔除选区」，选择拼接或模拟补点。绿线为拼接处，琥珀色为模拟段。双击查看全程。</small><small id="cursorTime"></small></div>
+</article>
+<div class="split"><article><div class="row between"><h2>选区统计</h2><span class="tag" id="region"></span></div><div id="summaryRows"></div><p id="quality"></p></article>
+<article><h2>测试环境</h2><div id="hardwareInfo"></div></article></div>
+<article><div class="row between"><h2>异常与场景</h2><small id="eventCount"></small></div><div id="eventList"></div></article>
+</section>
+<section id="studio" hidden>
+ <div class="paperTools row between wrap">
+  <div class="row wrap"><button id="backInspect" data-icon="inspect">编辑时间段</button><button id="studioImport" data-icon="save">导入工程</button><input hidden id="projectFile" type="file" accept=".pulselab">
+   <button id="projectExport" data-icon="download" title="包含原始样本、标记、编辑历史和图像素材">导出工程</button></div>
+  <div class="row wrap"><small id="designStatus" role="status"></small><button id="discardDesign" hidden>重新载入</button><button id="saveDesign">保存设计</button><select id="outputScale" aria-label="出图分辨率"><option value="2">4K · 3840 × 2160</option><option value="1">HD · 1920 × 1080</option></select><button id="posterExport" class="primary" data-icon="download">导出 PNG</button></div>
+ </div>
+ <div class="studioShell">
+  <div class="stage"><div class="sheet"><canvas id="paper" width="1920" height="1080" aria-label="性能报告预览"></canvas><div id="paperEmpty">打开一个已结束的会话，或导入工程</div></div>
+   <div class="row between wrap proof"><small id="proofInfo"></small><button id="enlargePaper" class="bare">放大预览 ↗</button></div>
+   <div class="sheetMeta"><div class="row between"><h2>数据来源</h2><div class="row"><small id="paperRun"></small><button class="bare" id="sourceView" data-icon="inspect">数据明细</button></div></div>
+   <div id="paperAudit"></div><div id="designMessage"></div><small>展示名称仅用于排版。工程保留原始设备、包名与未剔除的完整记录。完整工程含应用包名、图层、告警、图片、标记与已剔除区间，请在分享前检查隐私。</small></div>
+  </div>
+  <article id="inspector">
+   <div class="tabs"><button data-tab="info" class="active">基本信息</button><button data-tab="test">测试条件</button><button data-tab="heat">热成像</button><button data-tab="look">排版</button></div>
+   <fieldset id="paperOptions" disabled>
+   <div data-pane="info">
+    <label>机型<input data-design="model" maxlength="52" list="phoneList" placeholder="输入或选择受测机型"></label><datalist id="phoneList"></datalist>
+    <label>处理器<input data-design="chip" maxlength="45" placeholder="输入芯片型号"></label>
+    <label>游戏 / 应用<input data-design="game" maxlength="42" list="gameList" placeholder="输入或选择测试游戏"></label><datalist id="gameList"></datalist>
+    <div id="brandFiles"></div>
+    <label>署名<input data-design="credit" maxlength="36" placeholder="PulseLab"></label>
+   </div>
+   <div data-pane="test" hidden>
+    <div class="twoFields"><label>环境温度 · °C<input data-design="ambient" type="number" min="-50" max="90" step=".1" placeholder="未测"></label><label>亮度 · nit<input data-design="nits" type="number" min="0" max="20000" placeholder="未测"></label></div>
+    <label>网络<input data-design="net" list="radioList" maxlength="20" placeholder="选择或输入网络"></label><datalist id="radioList"><option>Wi-Fi</option><option>5G</option><option>4G</option><option>离线</option></datalist>
+    <label>运行模式 / 散热<input data-design="mode" maxlength="30" placeholder="如 电竞模式 · 风扇开启"></label>
+    <label>画质和帧率档位<input data-design="quality" maxlength="32" placeholder="如 流畅画质 / 165 FPS"></label>
+    <label>画面备注<input data-design="note" maxlength="48" placeholder="测试场景、版本或特别说明"></label>
+    <small>实测亮度以 nit 表示。系统亮度比例无法直接换算为 nit。未填写时保留可用的系统比例。</small>
+   </div>
+   <div data-pane="heat" hidden><p>历史报告附图。发射率未校准，仅作记录，画质和异常判定不使用热成像。</p><div id="heatFiles"></div>
+    <div id="heatSummary"></div><small>表面温度独立于电池和 SoC 传感器。校准估算和手工输入会带来源标注。</small></div>
+   <div data-pane="look" hidden>
+    <label>报告标题<input data-design="title" maxlength="16" placeholder="游戏性能测试"></label>
+    <label>配色<select data-design="color"><option value="">极光青 / 琥珀</option><option value="ice">冰川蓝 / 紫罗兰</option><option value="volt">荧光绿 / 电光蓝</option></select></label>
+    <label>下方图表<select data-design="layout"><option value="">自动 · 缺少热图时展示负载</option><option value="thermal">正反面热成像</option><option value="resources">CPU 与 GPU 负载</option></select></label>
+    <label>纵轴范围<select data-design="scale"><option value="">自适应 · 放大波动范围</option><option value="zero">从零开始</option></select></label>
+    <label>场景标签<select data-design="showMarks"><option value="">显示不重叠的标记</option><option value="off">隐藏</option></select></label>
+    <small>预览与导出使用同一份绘图配置。可保存测试条件与排版为预设，跨会话重复使用。</small>
+   </div>
+   <div id="archiveFacts" hidden><hr><div class="row between"><b>旧图汇总值</b><small>仅供排版</small></div>
+    <div class="twoFields"><label>平均 FPS<input data-design="archiveFps" type="number" step=".1" min="0" max="1000"></label><label>1% Low<input data-design="archiveLow" type="number" step=".1" min="0" max="1000"></label></div>
+    <label>平均功耗 · W<input data-design="archivePower" type="number" step=".001" min="0" max="300"></label>
+   </div>
+   <div class="presets row between"><button id="presetSave">存为预设</button><button id="presetUse">套用预设</button></div>
+   </fieldset>
+  </article>
+ </div>
+</section>
+<dialog id="paperZoom"><div class="row between"><h2>成图预览</h2><button class="close" data-icon="x">关闭</button></div><canvas></canvas></dialog>
+<section id="compare" hidden>
+<article><div class="row between"><h2>选择对比会话</h2><div class="actions"><select id="cmpMetric"></select><button id="exportCompare" data-icon="download">导出对比图</button></div></div>
+<div id="runs" class="runlist"></div><div id="cmpPlot" class="chart compare"></div>
+<div id="table"></div></article><p class="muted">最多选择 4 个会话，原始曲线以测试开始时间对齐。安卓汇总前台样本，iOS 仅表示整屏趋势。功耗按有效放电时间加权，跨平台数值不能直接比较。点击会话名称打开详情。</p>
+</section>
+<section id="frames" hidden>
+<div class="split">
+<article><div class="row between"><h2>帧率交叉检查</h2><button id="fromFrames">框选与剔除</button><button data-icon="download" id="frameExport">导出图表</button></div>
+<div class="row legend" id="frameLegend"></div><div class="chart" id="framePlot"></div><div id="frameNote"></div></article>
+<article><h2>外部相机</h2><div id="preview"><canvas width="64" height="36" id="cameraView" hidden></canvas><span id="noCamera">等待监视手机</span></div>
+<label>被测手机<select id="target" class="devices"></select></label><label>监视手机<select id="camera" class="devices"></select></label>
+<label>亮度差阈值 · 灰阶<input type="number" id="threshold" value="4" min="0.1" step="0.1"></label>
+<button class="primary full" id="cameraBtn">连接监视手机</button><p id="cameraNote" class="muted"></p></article>
+</div>
+<article><h2>判断依据</h2><p>固定第二台手机，使持续运动的画面充满取景框，在手机上确认授权。相机仅经 ADB 传输 64 × 36 灰度缩略图。建议相机采样率至少为目标帧率的两倍。普通 30 FPS 相机无法核验 60 或 120 FPS。</p><p>连续异常达到本次设置的核验窗口才标记疑点，默认 3 次。游戏独立渲染时，应用绘制率可能为 0，不能由此断言画面停帧。静止、频闪、摄像头抖动或采样窗口错位均会影响结果。变化率不能单独证明插帧或作弊。</p><div id="alerts"></div></article>
+</section>
+<section id="fidelity" hidden>
+ <div class="row between wrap qtools">
+  <div class="row wrap"><select id="qRun" aria-label="关联测试"></select><input id="qScene" placeholder="场景名 · 如训练场东侧" maxlength="80" aria-label="场景名称"></div>
+  <div class="row wrap"><select id="qKind" aria-label="素材来源"><option value="manual">手机截图</option><option value="external">外摄原图</option><option value="recording">录屏帧</option></select><button id="qDemo">校准样张</button><button id="qAdd" class="primary" data-icon="plus">导入同场景截图</button>
+  <input id="qFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+ </div>
+ <article class="qstart" id="qEmpty">
+  <span class="qkicker">IMAGE FIDELITY　 /　 A + B</span><h2>同一场景，两台设备</h2>
+  <p>拖入两张或更多原始截图，选择基准和对比机型。<br>保持视角、距离与光照一致。宽高比相差超过 4% 时，请先裁到同一视野。导入画面仅保存在本机。</p>
+  <div class="row wrap"><button id="qStart">选择图片</button><button class="bare" id="qExample">用校准样张试一试 →</button></div>
+ </article>
+ <div id="qMessage" role="status" hidden></div>
+ <div id="qDesk" hidden>
+  <div id="qPool" class="row"></div>
+  <div class="qsplit" id="qPair"></div>
+  <div class="row between wrap qrail"><div class="row wrap"><button id="qSwap">交换 A / B</button><button id="qReset">全画面分析</button><span id="qGeom"></span></div><div class="row wrap"><button id="qSaveJson">数据 JSON</button><button id="qSaveCrop">局部放大图</button><button id="qSavePoster" class="primary" data-icon="download">对比报告 PNG</button></div></div>
+  <div class="qbottom">
+   <article><div class="row between wrap"><h2>同步放大</h2><div id="qRegions" class="row wrap"></div></div>
+    <div class="qsplit" id="qCrops"><canvas id="qCropA"></canvas><canvas id="qCropB"></canvas></div>
+    <div class="row between"><small id="qZoom"></small><button id="qWipeOpen" disabled>滑动叠看</button></div>
+    <p id="qHelp">框选左图中的材质或纹样，两侧同步放大。双击恢复全图。画面差异须排除镜头、光照、压缩和资源加载的影响。</p>
+   </article>
+   <article><div class="row between"><h2>量化差异</h2><span class="tag dim" id="qState">等待图像</span></div>
+    <p id="qSummary"></p><div class="qscroll"><table><thead><tr><th>指标</th><th>A 基准</th><th>B 对比</th><th>B − A</th></tr></thead><tbody id="qRows"></tbody></table></div>
+   </article>
+  </div>
+ </div>
+ <div id="qAuditHost"></div>
+ <small>画面库独立于性能工程。单张最多 1600 万像素，PNG 保存原图，JPG / WebP 解码后以 PNG 留存。删除会话会同时移除关联画面。</small>
+</section>
+<dialog id="qEdit"><form id="qNameForm"><div class="row between"><h2>画面信息</h2><button type="button" class="close">关闭</button></div><label>机型或画面名称<input required maxlength="80" id="qEditName"></label><label>场景<input maxlength="80" id="qEditScene"></label><p id="qDetails"></p><div class="row between wrap"><button id="qDelete" type="button" class="danger">移除画面</button><button type="button" id="qRaw">导出原图</button><button class="primary">保存</button></div></form></dialog>
+<dialog id="qWipe"><div class="row between"><h2>局部叠看　A / B</h2><button class="close">关闭</button></div><canvas></canvas><input aria-label="分界位置" type="range" min="0" max="100" value="50"></dialog>
+<section id="display" hidden>
+ <article id="apSetup"><div class="row between wrap"><div class="row wrap"><span class="qkicker">DISPLAY LAB　/　09</span><select id="apMode" aria-label="测试方式"><option value="apl">黑场差分 · 多 APL</option><option value="white">全白扫描 · 旧版</option></select></div>
+ <div class="row wrap"><button id="apOpen">导入测试记录</button><input id="apFiles" type="file" multiple accept=".json" hidden><button class="primary" id="dsGo">开始测试</button></div></div>
+ <div class="dset"><label>安卓设备<select id="dsPhone" class="devices"></select></label>
+ <label>窗口亮度档位 %<input id="dsLevels" value="15, 45, 85" maxlength="64"></label>
+ <label>每档预热 · 秒<input type="number" id="dsWarm" value="14" min="3" max="25"></label>
+ <label>每档样本 · 约 1 Hz<input type="number" id="dsN" value="32" min="10" max="40"></label></div>
+ <div id="apSetupRows"><div class="dset">
+ <label>亮度来源<select id="apMeter"><option value="later">测后补录 nit</option><option value="manual">逐图案手动填写</option><option value="mk550t">MK550T 自动读取</option></select></label>
+ <label>白窗 APL % · 自动加黑场<input id="apSteps" value="25, 50, 100" maxlength="46"></label>
+ <label>光谱仪<button id="apProbe">检测 MK550T</button></label>
+ <label>本轮预计耗时<strong id="apTime">—</strong></label></div>
+ <p id="apMeterStatus" role="status"></p>
+ <div id="apPlan"></div></div>
+ <p>以无线 ADB 连接，安装本版 APK，断开所有电源并解锁。请固定探头在屏幕中心，关闭其他悬浮窗，勿直视高亮画面。仅调整测试窗口，轻点屏幕可中止。</p></article>
+ <div id="apHost" hidden>
+ <article class="apLive" id="apLive" hidden><div class="row between wrap"><h2 id="apProgress"></h2><strong id="apPower"></strong></div><progress id="apBar" max="1" value="0"></progress>
+ <div id="apAsk" class="row wrap" hidden><input id="apInput" type="number" min=".001" step="any" placeholder="中心亮度 nit"><button id="apSubmit" class="primary">确认并采集</button><button id="apSkip">稍后补录</button><small>请尽快输入中心白窗亮度</small></div></article>
+ <div id="apNotice" role="status"></div>
+ <article id="apMain">
+ <div class="row between wrap"><h2 id="apTitle">同亮度对比</h2><div class="row wrap"><button id="apCsv">各档 CSV</button><button id="apPng">当前图 PNG</button><button id="apBundle" class="primary">一键导出 ZIP</button></div></div>
+ <div id="apControls" class="row between wrap"><div class="row wrap">
+ <select id="apView" aria-label="图表类型"><option value="compare">多机 · 同 APL 对比</option><option value="curves">单机 · 多 APL 曲线</option></select>
+ <select id="apMetric" aria-label="功耗指标"><option value="delta">黑场差值 ΔW</option><option value="value">整机功耗 W</option></select></div>
+ <div class="row wrap">白窗<select id="apApl" aria-label="选择 APL"></select>目标<input id="apTarget" aria-label="目标亮度" type="number" min="0.001" step="any" value="350">nit</div></div>
+ <canvas id="apChart" width="1760" height="930"></canvas>
+ <div class="qscroll"><table><thead><tr><th>机型 / 记录</th><th>目标亮度</th><th>整机 W</th><th>黑场 W</th><th>差值 W</th><th>依据</th></tr></thead><tbody id="apCompare"></tbody></table></div>
+ <p>黑场差值估算屏幕内容增加的耗电，仍包含系统和显示驱动变化。跨机只比较相同 APL 下的中心白窗亮度。只在相邻、有效且单调的实测档之间内插，缺测不补、两端不外推。请保持刷新率、显示模式和环境一致。</p>
+ </article>
+ <article id="apRecords">
+ <div class="row between wrap"><h2>逐档记录</h2><div class="row wrap"><select id="apRun" aria-label="当前测试"></select><button id="apJson">保存本机 JSON</button><button id="apRemove">移出对比</button></div></div>
+ <p id="apMeta"></p>
+ <div id="apTools" class="row between wrap"><label>报告机型别名　<input id="apAlias" maxlength="48" placeholder="保留原机型，选填"></label><button id="apRepeat">填入需复测的亮度档</button></div>
+ <div class="qscroll"><table><thead><tr><th>请求亮度</th><th>白窗</th><th>中心 nit</th><th>整机 W</th><th>黑场 W</th><th>差值 W</th><th>保留</th><th>说明</th></tr></thead><tbody id="apTable"></tbody></table></div>
+ <p>测后填写或更正 nit 后请保存 JSON。每个 APL 请独立读数。黑场用于同档前后校验，不需要填写 nit。已导入的原始文件不会被改写。</p>
+ </article></div>
+ <article class="dsChart"><div class="row between wrap"><h2 id="dsPhase">等待测试</h2><div class="row wrap"><button id="dsOpen">载入历史</button><input id="dsFile" type="file" hidden accept=".json"><button id="dsCsv" disabled>逐点 CSV</button><button id="dsData" disabled>归档 JSON</button><button id="dsSave" disabled>曲线 PNG</button></div></div>
+ <p id="dsNote" role="status"></p><canvas id="dsPlot" width="1600" height="820"></canvas>
+ <div class="qscroll"><table><thead><tr><th>请求亮度</th><th>整机均值 W</th><th>较首档 ΔW</th><th>中位 W</th><th>MAD W</th><th>保留 / 总计</th><th>判定</th></tr></thead><tbody id="dsTable"></tbody></table></div>
+ <p>预热后，先按中位数绝对偏差（MAD）移除孤立尖峰，再检查持续偏移、波动和有效覆盖。拒绝的档位不连线。增量以首档为基准，包含驱动和系统负载变化，不能分离面板耗电。亮度为请求值，未校准为尼特。</p></article>
+</section>
+<section id="battery" hidden>
+<div class="split"><article><div class="row between"><h2>使用场景组合</h2><button id="addScene" data-icon="plus">添加场景</button></div>
+<p>选择同一部手机的已完成会话，按使用时间设置权重。每个场景至少需要 30 秒有效放电数据。</p>
+<div id="scenes"></div><div class="fields"><label>满充容量 · mAh<input type="number" id="capacity" placeholder="自动读取或输入校准值"></label>
+<label>标称电压 · V<input type="number" step=".01" id="voltage" value="3.85"></label>
+<label>可用电量 · %<input type="number" id="usable" value="100"></label></div>
+<p>请按电池规格确认标称电压和串并联方式。系统无法提供满充容量时，需手动填写实测值。</p>
+<button class="primary" id="calc" data-icon="bolt">计算续航</button></article>
+<article><h2>预计续航</h2><div id="estimate" class="placeholder">添加场景后计算</div>
+<div class="row"><button id="batteryPng" class="full" data-icon="download" disabled>导出图片</button><button id="saveBattery" class="full" disabled>导出 JSON</button></div></article></div>
+<article><h2>场景测试流程</h2><p>在「设备管理」完成无线调试配对与连接，拔掉供电线，等待设备重新上线。关闭无线充电，固定亮度、网络和刷新率，选择目标包开始测试。在「操作回放」执行脚本，测试完成后停止采集。</p>
+<p>采集的是电池端整机净放电功率，包含屏幕、系统、其他进程和监测开销。预测采用可用能量除以各场景的时间加权功率，未模拟电压曲线、温控和老化随时间的变化。</p></article>
+</section>
+<section id="automation" hidden>
+<div class="split"><article><div class="row between"><h2>操作脚本</h2><select id="scripts"></select></div>
+<label>脚本名称<input id="scriptName" value="浏览与滑动"></label>
+<div class="row wrap" id="quick"><button data-q="tap">＋ 点击</button><button data-q="swipe">＋ 滑动</button><button data-q="wait">＋ 等待</button><button id="clear">清空</button></div>
+<textarea id="actions" spellcheck="false" aria-label="操作 JSON"></textarea>
+<p>横纵坐标为 0 至 1，原点在左上角，时长单位为毫秒。请保持录制和回放时的屏幕方向一致。</p>
+<div class="actions"><button data-icon="save" id="saveScript" class="primary">保存脚本</button><button data-icon="download" id="downloadScript">导出 JSON</button></div></article>
+<article><h2>录制与回放</h2><label>被测手机<select id="autoDevice" class="devices"></select></label>
+<label>回放目标 · Android 包名<input list="pkgList" id="autoPkg" placeholder="com.example.app"></label>
+<button id="autoPackages">读取应用列表</button><label>循环次数<input type="number" id="count" min="1" max="1000" value="1"></label>
+<div class="row wrap"><button id="record">开始录制</button><button id="play" class="primary">运行脚本</button><button id="halt">停止回放</button></div>
+<p id="autoStatus"></p><div class="warn">录制将读取全屏单指触摸位置与时序，请勿输入密码或切换应用。回放会真实点击手机，开始前请核对坐标。每次注入前检查目标包，停止将在当前手势结束后生效。</div></article></div>
+</section>
+<section id="devices" hidden><div id="iosHost"></div>
+<article><div class="row between"><h2>ADB 设备</h2><button id="new2" data-icon="play" class="primary">新建测试</button></div><div id="deviceList"></div><p id="adb"></p></article>
+<div class="split"><article><h2>无线调试</h2><p>Android 11 及以上。在同一可信局域网开启「开发者选项 → 无线调试」，选择使用配对码配对。配对后，再输入无线调试主页的连接地址。两个端口通常不同。</p>
+<div class="fields"><label>配对地址<input id="pairAddr" placeholder="192.168.1.8:37000"></label><label>六位配对码<input id="pairCode" type="password" autocomplete="off" maxlength="6"></label></div><button id="wifiPair">配对</button>
+<label>连接地址<input id="wifiAddr" placeholder="192.168.1.8:42000"></label><button id="wifiConnect" class="primary">连接无线 ADB</button>
+<p id="wifiResult"></p></article>
+<article><h2>连接说明</h2><ol><li>启用手机的 USB 调试并使用数据线连接电脑，在手机上确认调试授权。</li><li>在上方设备列表点击安装手机端。后续连接时程序会自动握手。悬浮窗和相机权限由手机端单独确认。</li><li>局域网传感器通信有签名、无加密，请仅使用可信网络。不可达时回退到 ADB 隧道。</li><li>USB 供电时仍可查看性能和净电流，续航测试请切换至无线 ADB 并拔线。切换后重新开始测试。</li></ol></article></div>
+</section>
+</div></main>
+<datalist id="pkgList"></datalist>
+<dialog id="cutDialog" aria-labelledby="cutTitle" aria-describedby="cutRange">
+ <div class="row between"><h2 id="cutTitle">如何处理选区？</h2><button type="button" class="square close" data-icon="x" aria-label="关闭"></button></div>
+ <div id="cutRange"></div>
+ <div class="cutChoices">
+  <button id="spliceCut" type="button">
+   <svg viewBox="0 0 244 46" aria-hidden="true"><path d="M0 29L17 26 28 31 42 18 54 22 64 10 77 21 88 13 102 23 115 18 123 22 134 14 145 21 154 12 166 14 181 29 197 24 213 29 225 15 244 19"/><path d="M123 2V44" stroke-dasharray="3 4"/><path d="M105 36h10l-4-4m4 4-4 4M141 36h-10l4-4m-4 4 4 4"/></svg>
+   <strong>平移拼接 <span>缩短时长</span></strong>
+   <small id="spliceHint"></small>
+   <b>删除并拼接　→</b>
+  </button>
+  <button id="simulateCut" type="button">
+   <svg viewBox="0 0 244 46" aria-hidden="true"><rect x="76" y="0" width="92" height="46" fill="currentColor" opacity=".10" stroke="none"/><path d="M0 29L17 26 28 31 42 18 54 22 64 10 76 21M168 14L181 29 197 24 213 29 225 15 244 19"/><path d="M76 21L84 15 91 22 103 13 113 22 124 18 135 29 145 20 157 25 168 14" stroke-dasharray="4 3"/><path d="M76 0V46M168 0V46" opacity=".45"/></svg>
+   <strong>模拟补点 <span>时长不变</span></strong>
+   <small id="simulateHint"></small>
+   <b>替换为模拟数据　→</b>
+  </button>
+ </div>
+ <div class="row between"><small id="cutNote" role="status">保留原始记录，支持撤销与重做。</small><button type="button" class="close" autofocus>取消</button></div>
+</dialog>
+<dialog id="setup"><form id="startForm"><div class="row between"><h2>新建性能测试</h2><button type="button" class="square close" data-icon="x"></button></div>
+<label>测试设备<select id="serial" class="devices" required></select></label>
+<label>测试名称<input type="text" id="name" maxlength="80" required value="前台性能测试"></label>
+<label>目标应用<div class="row"><input id="pkg" list="pkgList" placeholder="留空自动跟随前台应用"><button type="button" id="currentPkg">读取前台</button><button type="button" id="packages">应用列表</button></div></label>
+<label>采样间隔<select id="interval"><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option></select></label>
+<label class="qcheck"><input type="checkbox" id="qualityAuto">随机留图 · 仅指定前台应用，最多 6 次。可能包含通知、影响性能。请用于离线场景。</label>
+<details><summary>采样、告警与定时设置</summary><div id="profile"></div><button type="button" id="defaults">恢复默认值</button></details>
+<p>指定包名后，请手动打开应用。目标离开前台时暂停统计，原始数据仍保留。高帧率场景建议选择 1 秒。</p><button type="submit" class="primary full" data-icon="play">开始采集</button></form></dialog>
+<dialog id="markDialog"><form id="markForm"><div class="row between"><h2>标记场景</h2><button type="button" class="square close" data-icon="x"></button></div>
+<label>采样位置 · 秒<input id="markTime" type="number" step="any" required min="0"></label>
+<label>场景名称或批注<input id="markName" maxlength="80" required placeholder="例如 团战开始"></label>
+<button class="primary full" type="submit">保存标记</button></form></dialog>
+<dialog id="help"><div class="row between"><h2>使用指南</h2><button class="square close" data-icon="x"></button></div>
+<p>首次启动提供 3 个标有「演示」的合成会话，可直接体验对比、预测与导出。接入设备后，新建测试即可查看实测数据。</p>
+<p>监测页面点击指标卡可切换曲线，悬停查看采样值。横线表示数据不可用。温度、GPU、帧时间等受系统权限和厂商实现限制。</p>
+<p>在「区间分析」拖动任意轨道框选一段时间，查看 1% Low、每帧能耗与异常事件。场景标记会保存到本地数据库，可一键导出能离线阅读的 HTML 报告。截图要求指定应用处于前台，请避开通知及敏感画面。</p>
+<p>停止测试后，框选并点击「剔除选区」。平移拼接会缩短时长，模拟补点会保留时长并标注模拟值。Ctrl+Z 撤销，Ctrl+Y 重做。旧工程已有空白时，先点「全部恢复」再重新框选。</p>
+<p>数据仅保存在本机 %LOCALAPPDATA%\PulseLab。CSV 包含完整样本和应用包名。关闭窗口后约 90 秒自动退出并停止任务，长时间测试请保持窗口打开。</p>
+<button id="toDevices" class="primary full">前往设备管理</button></dialog>
+<div id="toast" popover="manual"></div>
+</body></html>
