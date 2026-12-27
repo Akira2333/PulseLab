@@ -14,7 +14,8 @@ from pulselab import host, ocr
 class HostTests(unittest.TestCase):
     def test_native_bundle_and_adb_search(self):
         with tempfile.TemporaryDirectory() as temporary:
-            user = Path(temporary)
+            # Hosted Windows runners may return DOS short paths and macOS uses /var symlinks.
+            user = Path(temporary).resolve()
             app = user / "Test Space" / "PulseLab.app"
             cli_path = app / "Contents/MacOS/PulseLab-CLI"
             expected = user / "Library/Application Support/PulseLab"
@@ -41,7 +42,9 @@ class HostTests(unittest.TestCase):
     def test_windows_configured_adb(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with patch.object(sys, "platform", "win32"), patch.dict("os.environ", {"LOCALAPPDATA":temporary}, clear=True):
+            with (patch.object(sys, "platform", "win32"),
+                  patch.dict("os.environ", {"LOCALAPPDATA":temporary}, clear=True),
+                  patch("pulselab.host.shutil.which", return_value=None)):
                 self.assertEqual(host.default_home(), root / "PulseLab")
                 app = root / "SDK/adb.exe"
                 app.parent.mkdir()

@@ -211,13 +211,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         guard smoke else { return }
         webView.callAsyncJavaScript("""
             for (let i = 0; i < 120; i++) {
-                if (document.querySelector('#recordWelcome')?.offsetWidth > 0 && window.IOSDesk
+                // DOMContentLoaded paints the empty library before the asynchronous
+                // authenticated state response. Wait for the host, not just that paint.
+                if (typeof state !== 'undefined' && state.platform === 'macos'
+                    && state.ios?.enabled === false && !busy
+                    && document.querySelector('#recordWelcome')?.offsetWidth > 0 && window.IOSDesk
                     && document.getElementById('realCount').textContent === '0') {
                     nav('devices')
                     const valid = document.querySelectorAll('#iosTransport button').length === 2
                         && document.querySelector('#iosSetup').textContent.includes('ios_setup.sh')
                         && document.querySelector('#iosScan').disabled
-                    if (!valid) return 'Unexpected offline iOS component state'
+                    if (!valid) return 'Unexpected offline iOS state: ' + document.querySelector('#iosSetup').textContent
                     nav('compare')
                     if (!document.querySelector('#cmpPlot')) return 'Comparison panel missing'
                     nav('records')
