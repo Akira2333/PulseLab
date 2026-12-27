@@ -8,12 +8,12 @@ from .analysis import Optical, CrossCheck, battery_power, bounded, forecast
 from .bridge import Bridge, adb_path, wireless, peer_package
 from .local_monitor import user_restarted
 from .extensions import definitions, initialize, extend
-from .insights import RULES, RollingFrames, interval_report, profile, violations
+from .insights import RULES, RollingFrames, profile, violations
 from .ios import IOSMonitor
 from . import hardware
-from tools import session_report
+from . import records
 from .store import Store
-from . import gestures, metrics, projects
+from . import gestures, metrics
 
 
 def worker(fn, *args):
@@ -76,8 +76,19 @@ class Session:
         self.settings = settings
         self.sample_start = None
         self.probe = None
+        self.capture_thread = None
         self.signal, self.error = threading.Event(), ""
         self.thread = threading.Thread(target=self.loop, daemon=True)
+
+    def capture(self, point):
+        """Only one in-flight probe. Never queue a stale screenshot behind another."""
+        try:
+            self.probe.tick(self, point)
+            self.lab.store.capture_result(self.rid, point)
+            if point.get("quality_error"):
+                self.lab.notice = "截图失败 · " + point["quality_error"]
+        except Exception as error:
+            self.lab.notice = "截图留存失败 · " + str(error)[:160]
 
     def loop(self):
         seq, failures = 0, 0
@@ -107,7 +118,9 @@ class Session:
                     failures += 1
                     self.error = str(e)[:300]
                     p = dict(error=self.error,is_foreground=False)
-                p.update(seq=seq,t=round(time.monotonic()-start,3))
+                acquired = time.monotonic()
+                p.update(seq=seq, t=round(acquired - start, 3),
+                         sample_latency_ms=round((acquired - tick) * 1000, 2))
                 if self.package and p.get("foreground") != self.package:
                     p["is_foreground"] = False
                 p["power_w"] = battery_power(p)
@@ -120,9 +133,11 @@ class Session:
                 if errors:
                     p["processor_errors"] = errors.copy()
                 extend(processors, p)
-                if self.probe and not self.signal.is_set():
-                    self.probe.tick(self, p)
                 self.lab.store.append(self.rid, seq, p)
+                if (self.probe and not self.signal.is_set() and p["t"] >= self.probe.due
+                        and self.probe.attempts < 6 and p.get("is_foreground")
+                        and not (self.capture_thread and self.capture_thread.is_alive())):
+                    self.capture_thread = worker(self.capture, p.copy())
                 seq += 1
                 if failures >= 5:
                     break
@@ -131,6 +146,9 @@ class Session:
         except Exception as e:
             self.error = str(e)[:300]
         finally:
+            if self.capture_thread:
+                self.signal.set()
+                self.capture_thread.join()
             if self.bridge.usb and self.bridge.verified and self.bridge.role=="monitor":
                 try:
                     self.bridge.request("/sample?hold=0")
@@ -381,39 +399,14 @@ class Lab:
         if op.startswith("quality-"):
             from . import quality
             return quality.handle(self.store, op, d)
-        if op=="project-import":
-            return projects.import_project(self.store,d)
-        if op=="project-export":
-            return projects.export_project(self.store,int(d["id"]))
-        if op=="project":
-            return projects.project(self.store,int(d["id"]))
-        if op=="edit":
-            return projects.edit(self.store,int(d["id"]),d)
+        if op in records.ACTIONS:
+            return records.handle(self.store, op, d)
         if op=="schema":
             return dict(metrics=definitions(),rules=RULES,previous=self.store.last_profile())
-        if op=="html":
-            return session_report.render(session_report.read_session(
-                self.store.db,int(d["id"]),d.get("start",0),d.get("end")))
-        if op in ("context","report"):
-            rid = int(d["id"])
-            r,ctx,points = self.store.report_inputs(rid,with_points=op=="report")
-            ctx["profile"] = profile(ctx["profile"])
-            if op=="context":
-                return ctx
-            out = interval_report(points,ctx["profile"],r["interval"],
-                                  d.get("start",0),d.get("end"))
-            out.update(revision=r["revision"], hardware=ctx["hardware"], exclusions=ctx.get("exclusions", []), marks=[m for m in ctx["marks"] if
-                       d.get("start",0)<=m["t"] and (d.get("end") is None or d["end"]>=m["t"])],
-                       run={k:r[k] for k in ("name","model","id","demo","package","interval","started")
-                            +projects.VIEW_FIELDS})
-            out.update({k:r[k] for k in projects.VIEW_FIELDS})
-            return out
         if op=="mark":
             return self.store.annotate(int(d["id"]),d["t"],title(d["label"]),d.get("revision"))
         if op=="state":
             return self.state()
-        if op=="points":
-            return self.store.points(int(d["id"]), int(d.get("after",-1)))
         if op=="scripts":
             return self.store.scripts()
         if op=="save":
@@ -511,8 +504,11 @@ class Lab:
                     if self.sessions.get(serial) is not run or run.signal.is_set():
                         raise ValueError("会话已结束，已放弃本次留存")
                 info=self.store.meta(run.rid)
-                return quality.save(self.store,run.rid,info["model"][:80],run.package[:80],png,
-                                    "android",round((begin+finish)/2-run.sample_start,3) if run.sample_start and begin>=run.sample_start else None)
+                stamp = None
+                if run.sample_start is not None and begin >= run.sample_start:
+                    stamp = round((begin + finish) / 2 - run.sample_start, 3)
+                return quality.save(self.store, run.rid, info["model"][:80], run.package[:80], png,
+                                    "android", stamp, round((finish-begin)/2, 3) if stamp is not None else None)
             return png
         if self.camera and self.camera.bridge.serial == serial:
             raise ValueError("该手机正在用作监视端，请先结束相机")

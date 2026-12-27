@@ -10,6 +10,7 @@ SCHEMA = 'pulselab.apl/1'
 PATTERN = 'srgb-white-center-black/1'
 MARK = re.compile(r'PULSEWHITE level=(-?\d+) current=(-?\d+) active=([01]) apl=(\d+)')
 MODES = ('later','manual','mk550t')
+MAX_NIT_DRIFT_PCT = 5
 
 
 def nit(value):
@@ -40,17 +41,28 @@ def plan(cfg):
     return [(level,apl) for level in cfg['levels'] for apl in [0]+cfg['apls']+[0]]
 
 
+def _meter_nit(value):
+    value = nit(value)
+    if not .001 <= value <= 5000:
+        raise ValueError('MK550T 读数超出仪器量程')
+    return value
+
+
 def stage(points, light=None):
     p=points[0]
     t=dict(level=p['level'],apl=p['apl'],mid=round((p['clock']+points[-1]['clock'])/2,4),
            nits=None,source='none',delta=None,base=None,drift=None,note='',**summarize_stage(points))
     if light and t['apl']:
         source=light.get('source')
-        if source in ('manual','mk550t'):
-            n=nit(light.get('nits'))
-            if source=='mk550t' and not .001<=n<=5000:
-                raise ValueError('MK550T 读数超出仪器量程')
-            t.update(nits=n,source=source)
+        if source == 'mk550t' and ('nits_start' in light or 'nits_end' in light):
+            first = _meter_nit(light.get('nits_start'))
+            last = _meter_nit(light.get('nits_end'))
+            t.update(nits=round((first + last) / 2, 5), source=source, nits_start=first, nits_end=last,
+                     nits_drift_pct=round(100 * (last - first) / first, 5))
+        elif source in ('manual', 'mk550t'):
+            # Earlier archives recorded a single exposure without endpoints.
+            read = _meter_nit if source == 'mk550t' else nit
+            t.update(nits=read(light.get('nits')), source=source)
         if light.get('meter_error'):
             t['meter_error']=str(light['meter_error'])[:160]
     return t
@@ -67,14 +79,20 @@ def calculate(stages, width):
                 t['note']=t['reason']
             elif not t['apl']:
                 t['note']='前黑基准' if j==0 else '后黑校验'
+            elif t.get('meter_error'):
+                t['note']='亮度复测失败，请重测'
+            elif abs(t.get('nits_drift_pct', 0)) > MAX_NIT_DRIFT_PCT:
+                t['note']='首尾亮度变化超过 5%，请重测'
             elif len(group)<width:
                 t['note']='等待后黑校验'
             elif a['value'] is None or b['value'] is None:
                 t['note']='黑场未通过，无有效差值'
             else:
-                drift=b['value']-a['value']
-                t['drift']=round(drift,5)
-                if abs(drift)>max(.12,.15*min(a['value'],b['value'])):
+                # Stage power is stored to 10 µW. Compare in the same fixed
+                # units so an exact boundary remains inclusive at any baseline.
+                first, last = (round(row['value'] * 100000) for row in (a, b))
+                drift = t['drift'] = (last - first) / 100000
+                if abs(last - first) * 100 > max(12000 * 100, 15 * min(first, last)):
                     t['note']='黑场漂移过大，请重测'
                     continue
                 f=(t['mid']-a['mid'])/(b['mid']-a['mid'])
@@ -180,7 +198,7 @@ class PanelSweep(display.Sweep):
         self.point(level,apl)
         if device:
             self.update(phase='MK550T 自动曝光')
-            y=nit(device.measure())
+            y=_meter_nit(device.measure())
             self.point(level,apl)
             return dict(nits=y,source='mk550t')
         self.light=None
@@ -194,6 +212,13 @@ class PanelSweep(display.Sweep):
             return self.light
         finally:
             self.update(waiting=False)
+
+    def _finish_stage(self, points, light):
+        completed = stage(points, light)
+        with self.lock:
+            self.info['stages'].append(completed)
+            self.info['nits'] = completed['nits']
+            calculate(self.info['stages'], len(self.info['apls']) + 2)
 
     def loop(self):
         info=self.info
@@ -239,9 +264,18 @@ class PanelSweep(display.Sweep):
                     if i+1<info['count']:
                         self.cancel.wait(max(.02,tick+1-time.monotonic()))
                 if len(points)!=info['count']:break
-                with self.lock:
-                    info['stages'].append(stage(points,light))
-                    calculate(info['stages'],len(info['apls'])+2)
+                if device and apl:
+                    if self.cancel.is_set():
+                        break
+                    try:
+                        tail = self.illuminate(device, level, apl, start)
+                        light.update(nits_start=light['nits'], nits_end=tail['nits'])
+                    except Exception as exc:
+                        # Preserve the first reading and raw power even on disconnect.
+                        light['meter_error'] = str(exc)[:160] or '光谱仪复测失败'
+                        self._finish_stage(points, light)
+                        raise
+                self._finish_stage(points, light)
             self.update(phase='已停止' if self.cancel.is_set() else '测试结束')
         except Exception as exc:
             self.update(phase='测试中断',error=str(exc)[:240])

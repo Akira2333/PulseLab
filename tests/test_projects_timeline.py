@@ -18,6 +18,7 @@ class TimelineProjects(unittest.TestCase):
         home = Path(directory.name)
         self.lab = Lab(home,home,discover=False)
         self.db = self.lab.store
+        self.db.examples()
         self.rid = self.db.runs()[0]["id"]
 
     def api(self,op,**params):

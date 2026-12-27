@@ -2,6 +2,11 @@
 const $ = id=>document.getElementById(id), all = q=>Array.from(document.querySelectorAll(q));
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ records:"M4 4h16v4H4zM5 8v12h14V8m-10 4h6",
+ upload:"M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5",
+ left:"m15 6-6 6 6 6",
+ search:"M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0m-2 6 5 5",
+ down:"M12 4v16m-6-6 6 6 6-6",
  display:'M2 4h20v15H2zM8 22h8M12 7v9M8 11h8M9 8l6 6M9 14l6-6',
  studio:"M3 4h18v16H3zM7 14l3-3 3 3 3-4 5 6M9 8h.1M3 16l4-2",
  monitor:"M3 4h18v13H3zM9 21h6m-3-4v4M6 11h3l2-4 3 7 2-4h2",
@@ -23,7 +28,7 @@ const paths={
 function icon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`}
 paths.inspect='M3 4v16h18M6 12l4-4 4 6 6-9M10 4v2m0 6v5m5-13v6m0 6v1';
 paths.fidelity='M3 4h18v16H3zM12 4v16M6 14l2-3 4 5m1-2 4-6 4 6M6 7h2';
-const pages={monitor:'实时监测',inspect:'区间分析',studio:'报告设计',compare:'多机对比',frames:'帧率核验',fidelity:'画质对比',battery:'续航预测',display:'屏幕功耗',automation:'操作回放',devices:'设备管理'};
+const pages={records:'测试记录',monitor:'实时监测',inspect:'区间分析',studio:'报告设计',compare:'多机对比',frames:'帧率核验',fidelity:'画质对比',battery:'续航预测',display:'屏幕功耗',automation:'操作回放',devices:'设备管理'};
 const colors=['#59e5ba','#ad97ff','#68b3ff','#ffba72'];
 const metrics={
  fps:['呈现帧率','FPS',1],power_w:['整机功耗','W',2],cpu_pct:['CPU 占用','%',1],battery_c:['电池温度','°C',1],
@@ -51,8 +56,13 @@ const groups={
 metrics.sf_frames=['新呈现帧','帧',0];
 let key=location.hash.slice(1)||sessionStorage.pulse;
 if(key){sessionStorage.pulse=key; history.replaceState(null,'','/')}
-let page='monitor',state={runs:[],devices:[],sessions:{}},rid=0,points=[],span=0,cat='常用',selected=[],scenes=[],prediction,first=true,busy=false,toastID,compareCache={},lastNotice='',scripts={},timer;
+let page='records',state={runs:[],devices:[],sessions:{}},rid=0,points=[],span=0,cat='常用',selected=[],scenes=[],prediction,first=true,busy=false,toastID,compareCache={},lastNotice='',scripts={},timer;
 const last=()=>points[points.length-1]||{}, meta=(id=rid)=>state.runs.find(r=>r.id===+id)||{},live=()=>Object.keys(state.sessions).find(s=>state.sessions[s].id===rid);
+// Existing databases retain demos. Only an explicit action opens their workspace.
+function workspaceRuns(){
+ const demo=!!meta().demo;
+ return state.runs.filter(r=>!!r.demo===demo)
+}
 const num=(x,n=1)=>Number.isFinite(x)?x.toFixed(n):'—', fmt=(v,k)=>num(v,metrics[k][2]);
 const val=(v,k)=>Number.isFinite(v)?fmt(v,k)+' '+metrics[k][1]:'—';
 const label=r=>(r.ios_screen&&!r.name.startsWith('[iOS 整屏]')?'[iOS 整屏] ':'')+(r.demo?'[演示] ':'')+(r.has_simulated?'[含模拟补点] ':'')+(r.splice_count?'[已拼接] ':'')+r.model+' · '+r.name+' #'+r.id;
@@ -69,7 +79,12 @@ function on(id,fn,ev='click'){$(id).addEventListener(ev,protect(fn))}
 function nav(name){
  page=name;
  for(let p in pages)$(p).hidden=p!==name;
- all('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));
+ all('[data-page]').forEach(b=>{
+  b.classList.toggle('active',b.dataset.page===name);
+  if(b.dataset.page===name)b.setAttribute('aria-current','page');
+  else b.removeAttribute('aria-current')
+ });
+ $('recordImport').hidden=name!=='records';
  $('title').textContent=$('current').textContent=pages[name];
  $('history').hidden=!['monitor','frames','inspect','studio'].includes(name);
  $('new').hidden=name==='devices'||name==='display';
@@ -87,7 +102,7 @@ function csv(source=points){
  download((r.demo?'演示-':'')+(r.has_simulated?'含模拟补点-':'')+rid+'.csv',new Blob(['\ufeff'+out.join('\r\n')],{type:'text/csv;charset=utf-8'}))
 }
 function settings(){
- $('nav').innerHTML=Object.entries(pages).map(([k,v],i)=>(i===0?'<small>性能分析</small>':i===6?'<small>测试工具</small>':'')+`<button data-page="${k}" data-icon="${k}">${v}</button>`).join('');
+ $('nav').innerHTML=Object.entries(pages).map(([k,v])=>(k==='records'?'<small>工作区</small>':k==='compare'?'<small>评测分析</small>':k==='automation'?'<small>工具</small>':'')+`<button data-page="${k}" data-icon="${k}">${v}</button>`).join('');
  all('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)));
  all('[data-page]').forEach(b=>b.onclick=()=>nav(b.dataset.page));
  const opts=Object.entries(metrics).map(([k,[a,b]])=>option(k,a+' · '+b)).join('');
@@ -116,7 +131,9 @@ function dashboard(){
  const p=last(),r=meta(), show=span?points.filter(v=>v.t>=p.t-span):points;
  $('cards').innerHTML=['fps','power_w','cpu_pct','battery_c'].map((k,i)=>{
   const data=show.filter(v=>v.is_foreground&&Number.isFinite(v[k])).map(v=>v[k]),avg=data.reduce((x,y)=>x+y,0)/data.length;
-  let note='均值 '+fmt(k==='power_w'?(r.ios_screen?r.power_w:meanPower(show,r.interval)):avg,k);
+  let note='采样均值 '+fmt(avg,k);
+  if(k==='fps'&&!r.open&&!span)note='全程均值 '+fmt(r.fps,k);
+  if(k==='power_w')note='均值 '+fmt(meanPower(show,r.interval),k);
   if(k==='power_w'&&r.ios_screen)note=r.open?'仅显示新鲜电池读数':'全程估算 '+fmt(r.power_w,k);
   if(k==='power_w'&&p.charging)note='外部供电';
   return `<button class="metric" data-k="${k}" style="--c:${colors[i]}"><h3>${icon(['pulse','bolt','cpu','temp'][i])}${metricLabel(k)}</h3><div class="number"><strong>${fmt(p[k],k)}</strong><em>${metrics[k][1]}</em></div><small>${note}</small>${spark(data.slice(-42),colors[i])}</button>`
@@ -135,134 +152,10 @@ function dashboard(){
  chart('mainPlot',[$('m1').value,$('m2').value].filter(Boolean).map((k,i)=>({k,data:show,color:colors[i],name:metricLabel(k)})),true);
 }
 
-function bounds(series){
- let lo=Infinity,hi=-Infinity;
- for(const {data,k} of series)for(const p of data){
-   if(Number.isFinite(p[k])){lo=Math.min(lo,p[k]);hi=Math.max(hi,p[k])}
- }
- if(!Number.isFinite(lo))return [0,1];
- const pad=(hi-lo)*.13||Math.max(1,hi*.05);
- const step=10**Math.floor(Math.log10((hi-lo+2*pad)/4));
- return [Math.max(lo>=0?0:-Infinity,Math.floor((lo-pad)/step)*step),Math.ceil((hi+pad)/step)*step]
-}
-function closest(data,t){
- let a=0,b=data.length-1;
- while(a<b){const m=(a+b)>>1;if(data[m].t<t)a=m+1;else b=m}
- return a>0&&Math.abs(data[a-1].t-t)<Math.abs(data[a].t-t)?data[a-1]:data[a]
-}
-const charts={};
-function chart(id,series,dual=false){
- const box=$(id);if(!box.clientWidth)return;
- charts[id]={series,dual};
- if(!box.firstChild)box.innerHTML='<canvas></canvas><div class="tip" hidden></div>';
- const can=box.firstChild,tip=box.lastChild,ctx=can.getContext('2d');
- const w=box.clientWidth,h=box.clientHeight,ratio=Math.max(1,window.devicePixelRatio);
- can.width=w*ratio;can.height=h*ratio;ctx.scale(ratio,ratio);
- const left=48,right=dual&&series.length>1?48:16,top=17,bottom=34,W=w-left-right,H=h-top-bottom;
- const min=Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
- const max=Math.max(...series.map(s=>s.data[s.data.length-1]?.t||0),min+1);
- const X=t=>left+(t-min)*W/(max-min);
- let axes=dual?series.map(s=>bounds([s])):[bounds(series)];
- function Y(v,i){let [a,b]=axes[dual?i:0];return top+(b-v)/(b-a)*H}
- function draw(px){
-  ctx.clearRect(0,0,w,h);ctx.font='12px Consolas, monospace';ctx.textBaseline='middle';ctx.lineWidth=1;
-  for(let i=0;i<=4;i++){
-   const yy=top+i*H/4;
-   ctx.beginPath();ctx.setLineDash([4,5]);ctx.strokeStyle='#2b3442';ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();
-   axes.forEach(([a,b],j)=>{
-    ctx.textAlign=j?'left':'right';ctx.fillStyle='#8696ac';
-    ctx.fillText(num(b-i*(b-a)/4,b-a<5?2:b-a<20?1:0),j?w-right+10:left-10,yy)
-   });
-  }
-  let nx=Math.max(2,Math.min(8,Math.floor(W/80)));
-  ctx.textAlign='center';ctx.fillStyle='#8594a9';
-  if(Number.isFinite(min))for(let i=0;i<=nx;i++){
-    const t=min+(max-min)*i/nx;ctx.fillText(time(t).slice(max>=3600?0:3),X(t),h-11)
-  }
-  ctx.setLineDash([]);let any=false;
-  if(id!=='cmpPlot'&&series.length)window.TimeView?.paint(ctx,series[0].data,X,top,h-bottom);
-  series.forEach(({k,data,color},i)=>{
-   let segment=[],prior;
-   function stroke(){
-    if(!segment.length)return;
-    any=true;
-    ctx.lineJoin='round';ctx.lineWidth=1.9;ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();
-    if(segment.length===1){ctx.arc(...segment[0],2.5,0,2*Math.PI);ctx.fill()}
-    else{
-     ctx.moveTo(...segment[0]);for(let j=1;j<segment.length;j++)ctx.lineTo(...segment[j]);ctx.stroke();
-     if(dual){
-      let gradient=ctx.createLinearGradient(0,top,0,h-bottom);
-      gradient.addColorStop(0,color+'28');gradient.addColorStop(1,color+'02');ctx.fillStyle=gradient;
-      ctx.lineTo(segment[segment.length-1][0],h-bottom);ctx.lineTo(segment[0][0],h-bottom);ctx.closePath();ctx.fill()
-     }
-    }
-    segment=[];
-   }
-   for(const p of data){
-    if(p.break_before||!Number.isFinite(p[k])||(prior&&p.t-prior.t>12))stroke();
-    if(Number.isFinite(p[k]))segment.push([X(p.t),Y(p[k],i)]);
-    prior=p;
-   }
-   stroke()
-  });
-  if(!any){ctx.textAlign='center';ctx.fillStyle='#8d9bad';ctx.fillText('暂无有效样本',w/2,h/2)}
-  if(!any||px==null){tip.hidden=true;return}
-  let t=min+(px-left)/W*(max-min);
-  ctx.strokeStyle='#8b9fb886';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,h-bottom);ctx.stroke();
-  let html=time(t);
-  series.forEach(({k,data,name,color},i)=>{
-   const p=closest(data,t);
-   const missing=p&&p.break_before&&t<p.t-.5*(meta().interval||1);
-   const v=p&&!missing&&Math.abs(p.t-t)<=6?p[k]:null;
-   if(Number.isFinite(v)){ctx.beginPath();ctx.fillStyle=color;ctx.arc(X(p.t),Y(v,i),3.5,0,Math.PI*2);ctx.fill()}
-   html+=`<div style="color:${color}">${esc(name)}　${val(v,k)}${p?.simulated?' · 模拟':''}</div>`
-  });
-  tip.innerHTML=html;tip.hidden=false;tip.style.top='14px';tip.style.left=Math.max(3,px+tip.offsetWidth+15>w?px-tip.offsetWidth-14:px+13)+'px'
- }
- const selectable=(id==='mainPlot'||id==='framePlot')&&!meta().open&&max>min&&points.length>1;
- const axisX=e=>Math.min(w-right,Math.max(left,e.offsetX));
- can.onpointerdown=e=>{
-  if(!selectable||e.button!==0)return;
-  can.dragFrom=axisX(e);can.ownerRun=rid;can.setPointerCapture(e.pointerId)
- };
- can.onpointermove=e=>{
-  can.px=axisX(e);draw(can.px);
-  if(can.dragFrom!=null){
-   tip.hidden=true;ctx.fillStyle='#6fbfff30';ctx.strokeStyle='#6fbfff';
-   ctx.fillRect(can.dragFrom,top,can.px-can.dragFrom,H);ctx.strokeRect(can.dragFrom,top,can.px-can.dragFrom,H)
-  }
- };
- can.onpointercancel=()=>{can.dragFrom=null;draw()};
- can.onpointerup=e=>{
-  const a=can.dragFrom,b=axisX(e);can.dragFrom=null;draw();
-  if(!selectable||rid!==can.ownerRun||a==null||Math.abs(a-b)<6)return;
-  const seconds=x=>Math.max(min,Math.min(max,min+(x-left)*(max-min)/W));
-  nav('inspect');inspection.range(seconds(Math.min(a,b)),seconds(Math.max(a,b)))
- };
- can.onpointerleave=()=>{can.px=null;draw()};
- draw(can.px)
-}
-function exportChart(id){
- const box=$(id),can=box.firstChild,sets=charts[id]?.series;
- if(!can||!sets?.length||!sets.some(s=>s.data.some(p=>Number.isFinite(p[s.k]))))throw Error('没有可导出曲线');
- can.onpointerleave();
- const out=document.createElement('canvas'),width=out.width=1800,pad=76,top=185+sets.length*42;
- out.height=top+Math.max(460,Math.round((width-pad*2)*can.height/can.width))+100;
- const c=out.getContext('2d');c.fillStyle='#151b24';c.fillRect(0,0,width,out.height);
- c.fillStyle=colors[0];c.font='bold 34px Segoe UI';c.fillText('PulseLab',pad,72);
- c.fillStyle='#edf3ff';c.font='bold 38px Microsoft YaHei';c.fillText(pages[page],pad+185,72);
- c.font='25px Microsoft YaHei';c.fillStyle='#a4b4c8';
- c.fillText(page==='compare'?'相对测试时间 · '+metrics[$('cmpMetric').value].join(' ').replace(/ \d$/,''):label(meta()),pad,130,width-2*pad);
- sets.forEach(({name,color,k},i)=>{c.fillStyle=color;c.fillText('●  '+name+'  ('+metrics[k][1]+')',pad,184+i*42,width-2*pad)});
- c.drawImage(can,pad,top,width-2*pad,out.height-top-100);
- const simulated=sets.some(s=>s.data.some(p=>p.simulated));
- c.fillStyle=simulated?'#ffbd73':'#97a4ba';
- c.fillText(new Date().toLocaleString()+'     横轴为当前时间轴，缺失数据以断点表示'+(simulated?'   /   含模拟补点，统计包含模拟值':''),pad,out.height-38);
- out.toBlob(b=>download(page+'-'+Date.now()+'.png',b))
-}
+let comparisonEpoch=0;
 async function compare(){
- const k=$('cmpMetric').value;
- $('runs').innerHTML=state.runs.map(r=>`<label style="--c:${colors[selected.indexOf(r.id)]||colors[0]}"><input type="checkbox" data-run="${r.id}" ${selected.includes(r.id)?'checked':''}>${esc(label(r))}</label>`).join('');
+ const k=$('cmpMetric').value,epoch=++comparisonEpoch;
+ $('runs').innerHTML=workspaceRuns().map(r=>`<label style="--c:${colors[selected.indexOf(r.id)]||colors[0]}"><input type="checkbox" data-run="${r.id}" ${selected.includes(r.id)?'checked':''}>${esc(label(r))}</label>`).join('');
  const rows=selected.map(id=>meta(id)).filter(r=>r.id);
  const sets=await Promise.all(rows.map(async(r,i)=>{
   if(!compareCache[r.id]||r.open||compareCache[r.id].length!==r.samples){
@@ -272,7 +165,8 @@ async function compare(){
   }
   return {data:compareCache[r.id],name:label(r),k,color:colors[i]}
  }));
- if(page!=='compare')return;
+ if(page!=='compare'||epoch!==comparisonEpoch)return;
+ $('exportCompare').disabled=!sets.length;
  chart('cmpPlot',sets);
  $('table').innerHTML=`<table><thead><tr><th>测试会话</th><th>平均 FPS</th><th>帧时间 ms</th><th>平均功耗 W</th><th>CPU %</th><th>峰值温度 °C</th><th>有效放电</th><th>操作</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td><span class="dot" style="background:${colors[i]}"></span><button data-open="${r.id}" class="bare">${esc(label(r))}</button></td><td>${num(r.fps)}</td><td>${num(r.frame_ms,2)}</td><td>${num(r.power_w,2)}</td><td>${num(r.cpu_pct)}</td><td>${num(r.battery_c)}</td><td>${r.open?'采集中':time(r.seconds)}</td><td><button class="square" title="删除会话" data-delete="${r.id}" ${r.open?'disabled':''}>${icon('trash')}</button></td></tr>`).join('')}</tbody></table>`
 }
@@ -304,9 +198,25 @@ function devices(){
  }
  $('adb').textContent=(state.adb_error||'平台工具　'+state.adb)+(state.android_agent?'　自研 APP · '+state.android_agent+'　/　仅连接，不安装':state.apk?'':'　未找到配套 APK')
 }
+function noRunPlaceholder(){
+ const empty=['monitor','inspect','compare'].includes(page)&&!rid;
+ $('noRun').hidden=!empty;
+ if(!empty)return;
+ $(page).hidden=true;
+ const online=state.devices.some(d=>d.state==='device');
+ const heading={monitor:online?'可以开始监测':'等待设备连接',inspect:'请选择一条测试记录',compare:'等待多轮测试'};
+ const note={monitor:'开始测试后，可在这里跟踪帧率、功耗、温度和 CPU 占用。',inspect:'完成一次测试或导入工程后，即可框选时段并查看逐帧统计。',compare:'在测试库中勾选 2 至 4 条记录，可同时查看曲线和汇总指标。'};
+ $('noRunHeading').textContent=heading[page];
+ $('noRunText').textContent=note[page];
+ $('noRunAction').innerHTML=online?icon('play')+'开始测试':icon('devices')+'连接设备'
+}
 function render(){
- const r=meta(),p=last(),s=live(),inRun=s&&state.sessions[s];
- $('mode').innerHTML=page==='fidelity'||page==='compare'||page==='battery'||page==='display'||page==='devices'||page==='automation'?'':r.demo?'<span class="tag demo">演示数据</span>':s?'<span class="tag"><span class="led"></span>采集中</span>':'<span class="tag dim">'+(r.id?'已结束':'待连接')+'</span>';
+ const r=meta(),p=last(),s=page==='records'?'':live(),inRun=s&&state.sessions[s];
+ $(page).hidden=false;
+ noRunPlaceholder();
+ $('history').hidden=!r.id||!['monitor','frames','inspect','studio'].includes(page);
+ $('demoBanner').hidden=!r.demo||page==='records';
+ $('mode').innerHTML=page==='records'||page==='fidelity'||page==='compare'||page==='battery'||page==='display'||page==='devices'||page==='automation'?'':r.demo?'':s?'<span class="tag"><span class="led"></span>采集中</span>':'<span class="tag dim">'+(r.id?'已结束':'待连接')+'</span>';
  $('new').innerHTML=s?icon('stop')+(inRun.stopping?'正在停止':'停止测试'):icon('play')+'新建测试';
  $('new').className=s?'danger':'primary';$('new').disabled=!!inRun?.stopping;
  let warn=inRun?.error||p.error||(p.is_foreground===false?'目标应用未在前台或无法确认，当前样本不计入续航。':p.battery_simulated?'检测到模拟电池状态，已排除功耗。':p.charging?'外接供电中，净电流无法用于整机功耗与续航估算。':'');
@@ -321,12 +231,13 @@ function render(){
  const missing=!window.QualityDesk||!window.QualityEngine||!window.QualityReport;
  $('qualityEntry').disabled=missing||!!r.open&&(!s||!r.package);
  $('qualityEntry').title=missing?'画质模块未载入，可继续采集，请检查安装目录':r.open&&!r.package?'留图需要指定安卓应用':'';
+ if(page==='records')window.RecordDesk?.refresh();
  if(page==='fidelity'&&missing){$('qMessage').hidden=false;$('qMessage').textContent=$('qualityEntry').title;return}
  if(page==='fidelity')window.QualityDesk?.refresh();
  if(page==='inspect')inspection.update();
  if(window.Studio)window.Studio.refresh();
- if(page==='monitor')dashboard();
- if(page==='compare')compare().catch(e=>toast(e.message));
+ if(page==='monitor'&&rid)dashboard();
+ if(page==='compare'&&rid)compare().catch(e=>toast(e.message));
  if(page==='devices'){devices();window.IOSDesk?.update(state.ios)}
  if(page==='frames')frames();
  if(page==='battery')sceneList();
@@ -334,52 +245,6 @@ function render(){
  if(page==='automation')automation()
 }
 
-function resetForecast(){
- prediction=null;$('estimate').className='placeholder';$('estimate').textContent='添加场景后计算';$('batteryPng').disabled=$('saveBattery').disabled=true
-}
-function sceneList(){
- const choices=state.runs.filter(r=>!r.open&&!r.ios_screen).sort((a,b)=>Number(!!a.has_simulated)-Number(!!b.has_simulated));
- if(!scenes.length&&choices.length)scenes.push({id:choices[0].id,weight:1});
- $('scenes').innerHTML=scenes.map((x,i)=>`<div class="row"><select data-scene="${i}" aria-label="场景">${choices.map(r=>option(r.id,label(r)+' · '+num(r.power_w,2)+' W')).join('')}</select><input type="number" min="0.01" step="any" title="时间权重" aria-label="时间权重" data-weight="${i}" value="${x.weight}"><button class="square" data-remove="${i}" title="移除">${icon('x')}</button></div>`).join('')||'<p>暂无已完成会话。</p>';
- all('[data-scene]').forEach(s=>s.value=scenes[+s.dataset.scene].id);
- let cap=meta(scenes[0]?.id||0).capacity_mah;
- $('capacity').placeholder=cap?'自动 · '+num(cap,0):'需输入校准值'
-}
-async function calculate(){
- resetForecast();
- prediction=await api('forecast',{scenes,capacity:$('capacity').value?+$('capacity').value:null,voltage:+$('voltage').value,usable:+$('usable').value});
- let p=prediction;
- $('estimate').className='';
- $('estimate').innerHTML=`<strong>${num(p.hours,2)}</strong> 小时　${p.demo?'<span class="tag demo">演示预测</span>':''}<hr>`+
- kv('加权功耗',num(p.watts,2)+' W')+kv('可用能量',num(p.wh,2)+' Wh')+kv(p.source,num(p.capacity,0)+' mAh')+'<hr>'+p.scenes.map(s=>kv(s.name,num(s.percent,1)+' %')).join('');
- $('batteryPng').disabled=$('saveBattery').disabled=false
-}
-function batteryReport(){
- const p=prediction;
- if(!p)return;
- const canvas=document.createElement('canvas');
- canvas.width=1500;canvas.height=620+95*p.scenes.length;
- const c=canvas.getContext('2d');
- c.fillStyle='#10151c';c.fillRect(0,0,canvas.width,canvas.height);
- function line(text,x,y,size,fg='#d7e0eb',max=1340){
-  c.fillStyle=fg;c.font=size+'px "Microsoft YaHei"';c.fillText(text,x,y,max)
- }
- line('PulseLab    /    续航预测'+(p.demo?'    ·    合成演示数据':''),70,85,36,colors[0]);
- line(meta(p.scenes[0].run).model+'     '+new Date().toLocaleString(),70,145,26);
- line(num(p.hours,2)+' 小时',70,263,78,colors[0]);
- line('加权功耗  '+num(p.watts,2)+' W       可用能量  '+num(p.wh,2)+' Wh',650,252,32);
- line(p.source+'  '+p.capacity+' mAh       标称电压  '+p.voltage+' V       可用比例  '+p.usable+'%',70,339,29);
- line('使用场景',70,428,27);line('时间权重',595,428,27);line('平均功耗',970,428,27);line('有效放电时长',1180,428,27);
- p.scenes.forEach((r,i)=>{
-  const y=500+i*95;
-  line('#'+r.run+'  '+r.name,70,y,30,'#f1f6fa',460);
-  line(num(r.percent,1)+'%',595,y,28);
-  c.fillStyle='#23313f';c.fillRect(595,y+16,295,9);c.fillStyle=colors[i%4];c.fillRect(595,y+16,295*r.percent/100,9);
-  line(num(r.watts,2)+' W',970,y,28);line(time(r.seconds),1180,y,28)
- });
- line('按同机前台放电估计。温度、网络、亮度和电池老化会影响实际续航。',70,canvas.height-60,24,'#a1afc2');
- canvas.toBlob(blob=>download('续航预测-'+Date.now()+'.png',blob))
-}
 const examples={tap:{type:'tap',x:.5,y:.5},wait:{type:'wait',ms:1500},swipe:{type:'swipe',x:.5,y:.8,x2:.5,y2:.3,ms:450}};
 const actions=()=>JSON.parse($('actions').value);
 function writeActions(rows){$('actions').value='[\n'+rows.map(a=>'  '+JSON.stringify(a)).join(',\n')+'\n]'}
@@ -416,15 +281,24 @@ async function refresh(force=false){
    if(r.id===rid&&id===rid&&nextPoints){points=nextPoints;inspection.invalidate()}
    delete compareCache[r.id];if(scenes.some(x=>x.id===r.id))resetForecast();
   }
-  if(incoming.runs.some(r=>!r.open&&state.runs.some(old=>old.id===r.id&&old.open)))window.QualityDesk?.update();
+  if(incoming.runs.length!==state.runs.length||incoming.runs.some(r=>!r.open&&state.runs.some(old=>old.id===r.id&&old.open)))window.QualityDesk?.update();
   state=incoming;
   let online=state.devices.filter(d=>d.state==='device');
   $('deviceCount').innerHTML=`<span class="led ${online.length?'':'off'}"></span>${online.length?online.length+' 台设备在线':'未连接设备'}`;
   const opts=online.map(d=>option(d.serial,d.model+' · '+d.serial)).join('')||option('','暂无可用设备');
   all('select.devices').forEach(el=>choice(el,opts,el.value||online[el.id==='camera'?1:0]?.serial));
-  if(!meta().id){rid=state.runs[0]?.id||0;points=[]}
-  if(first){selected=state.runs.slice(0,2).map(r=>r.id);first=false}
-  choice($('history'),state.runs.map(r=>option(r.id,label(r)+(r.open?' · 采集中':''))).join('')||option('','暂无会话'),rid);
+  if(!meta().id){
+   const next=state.runs.find(r=>!r.demo)?.id||0;
+   if(rid!==next){points=[];inspection.invalidate()}
+   rid=next
+  }
+  const workspace=workspaceRuns(), visible=new Set(workspace.map(r=>r.id));
+  for(const id of Object.keys(compareCache))if(!visible.has(+id))delete compareCache[id];
+  const nextScenes=scenes.filter(s=>visible.has(s.id)&&!meta(s.id).has_simulated);
+  if(nextScenes.length!==scenes.length){scenes=nextScenes;resetForecast()}
+  selected=selected.filter(id=>visible.has(id));
+  if(first&&workspace.length){selected=workspace.slice(0,2).map(r=>r.id);first=false}
+  choice($('history'),workspace.map(r=>option(r.id,label(r)+(r.open?' · 采集中':''))).join('')||option('','暂无会话'),rid);
   let signature=JSON.stringify([rid,state.runs.map(r=>[r.id,r.open,r.revision]),state.devices,state.sessions,state.ios,state.screen,state.adb_error]);
   let changed=signature!==lastState;lastState=signature;
   if(rid&&(!nextPoints||rid!==id)&&(changed||live()||force||!points.length)){
@@ -432,7 +306,7 @@ async function refresh(force=false){
     if(id===rid)points=points.concat(extra);
   }
   if(state.notice&&state.notice!==lastNotice)toast(state.notice);lastNotice=state.notice;
-  if(changed||force||live()||page==='frames'||page==='automation'||(page==='compare'&&Object.keys(state.sessions).length)){
+  if(changed||force||live()||page==='frames'||page==='automation'||(['compare','records'].includes(page)&&Object.keys(state.sessions).length)){
    if(page==='battery'&&!changed&&!force)return;
    if(page==='devices'&&!changed&&!force)return;
    render()
@@ -442,7 +316,17 @@ async function refresh(force=false){
 async function sync(){
  while(busy)await new Promise(resolve=>setTimeout(resolve,40));await refresh(true)
 }
-async function openRun(id,go=false){rid=+id;points=[];if(go)nav('monitor');await sync()}
+async function openRun(id,go=false){
+ while(busy)await new Promise(resolve=>setTimeout(resolve,40));
+ const priorDemo=!!meta().demo;
+ rid=+id;points=[];
+ await sync();
+ if(priorDemo!==!!meta().demo){
+  window.QualityDesk?.update();
+  selected=workspaceRuns().slice(0,2).map(r=>r.id)
+ }
+ if(go)nav(go===true?'monitor':go)
+}
 function setup(){
  if(!state.devices.some(d=>d.state==='device')){nav('devices');toast('请先连接 Android 手机并授权 USB 调试');return}
  const free=state.devices.find(d=>d.state==='device'&&!state.sessions[d.serial]&&d.serial!==state.camera?.camera);
@@ -457,8 +341,10 @@ async function wifi(pair){
  $('wifiResult').textContent=await api('wireless',{address,code});toast('请求成功，设备列表会自动刷新')
 }
 function events(){
- on('new',async()=>{const serial=live();if(serial){await api(serial==='ios-wifi'?'ios-stop':'stop',{serial,id:rid});await sync()}else setup()});
+ on('new',async()=>{const serial=page==='records'?'':live();if(serial){await api(serial==='ios-wifi'?'ios-stop':'stop',{serial,id:rid});await sync()}else setup()});
  on('new2',setup);
+ on('noRunAction',()=>state.devices.some(d=>d.state==='device')?setup():nav('devices'));
+ on('noRunImport',()=>$('projectFile').click());
  on('startForm',async e=>{
   e.preventDefault();
   const serial=$('serial').value,pkg=$('pkg').value.trim();
@@ -494,10 +380,7 @@ function events(){
   let b=e.target.closest('button');if(!b)return;
   if(b.dataset.open)return openRun(b.dataset.open,true);
   const id=+b.dataset.delete;
-  if(id&&confirm('永久删除 '+label(meta(id))+' 的样本与关联画面？')){
-    await api('delete',{id});window.QualityDesk?.update();selected=selected.filter(i=>i!==id);scenes=scenes.filter(s=>s.id!==id);
-    delete compareCache[id];resetForecast();await sync()
-  }
+  if(id)window.RecordDesk.remove([id])
  });
  on('cmpMetric',compare,'change');on('exportCompare',()=>exportChart('cmpPlot'));
  on('frameExport',()=>exportChart('framePlot'));
@@ -507,7 +390,8 @@ function events(){
   await sync()
  });
  on('addScene',()=>{
-  const r=state.runs.find(r=>!r.open&&(!scenes.length||meta(scenes[0].id).unit===r.unit)&&!scenes.some(s=>s.id===r.id))||state.runs.find(r=>!r.open);
+  const choices=forecastRuns().filter(r=>!scenes.length||meta(scenes[0].id).unit===r.unit);
+  const r=choices.find(r=>!scenes.some(s=>s.id===r.id))||choices[0];
   if(r)scenes.push({id:r.id,weight:1});resetForecast();sceneList()
  });
  on('scenes',e=>{const el=e.target,b=el.dataset;
@@ -550,5 +434,8 @@ function events(){
  on('wifiPair',()=>wifi(true));on('wifiConnect',()=>wifi(false));
  let resize;window.addEventListener('resize',()=>{clearTimeout(resize);resize=setTimeout(()=>{if(['monitor','frames','compare','inspect'].includes(page))render()},130)});
 }
-settings();events();writeActions([examples.swipe,examples.wait]);nav('monitor');
-protect(()=>sync())();timer=setInterval(()=>refresh().catch(err=>toast('本地服务不可用 · '+err.message)),1000);
+document.addEventListener('DOMContentLoaded',()=>{
+ settings();events();writeActions([]);nav('records');
+ protect(()=>sync())();
+ timer=setInterval(()=>refresh().catch(err=>toast('本地服务不可用 · '+err.message)),1000)
+});

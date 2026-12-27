@@ -22,8 +22,8 @@ window.Studio=(()=>{
   $('archiveFacts').hidden=!archive;
   document.querySelector('[data-design="layout"]').disabled=!!archive;
   $('designMessage').textContent=archive?'历史图复排模式。下方汇总值可编辑，曲线为原图的近似轮廓，无逐秒原始样本。':'';
-  menu('phoneList',[d.design.model,h.market_name,...state.runs.map(r=>r.model),'REDMI K90 Pro Max','OPPO K15 Pro+','Xiaomi 17 Pro Max','vivo X300 Pro','一加 15','iQOO 15']);
-  menu('gameList',[d.design.game,...games,...state.runs.map(r=>appNames[r.package])]);
+  menu('phoneList',[d.design.model,h.market_name,...workspaceRuns().map(r=>r.model)]);
+  menu('gameList',[d.design.game,...games,...workspaceRuns().map(r=>appNames[r.package])]);
   for(const el of fields)el.value=d.design[el.dataset.design]??'';
   assets(d);
   $('paperRun').textContent=(run.demo?'演示数据':d.imported?'导入工程':'本地会话')+'  /  #'+run.id;
@@ -215,6 +215,12 @@ window.Studio=(()=>{
   const seq=++activeRequest;loading=signature;doc=null;
   for(const name of ['paperOptions','saveDesign','posterExport','enlargePaper','projectExport'])$(name).disabled=true;
   if(page==='inspect')cutState();
+  if(!id||run.open){
+   for(const field of fields)field.value='';
+   for(const key of ['paperAudit','proofInfo','brandFiles','heatFiles','heatSummary','paperRun','designMessage','designStatus','phoneList','gameList'])$(key).replaceChildren();
+   $('archiveFacts').hidden=true;
+   $('paper').getContext('2d').clearRect(0,0,$('paper').width,$('paper').height)
+  }
   placeholder(!id?'打开一个已结束的会话，或导入工程':run.open?'停止采集后即可编辑并导出报告':'正在载入报告…');
   try{
    if(!id||run.open)return;

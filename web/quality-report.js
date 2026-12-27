@@ -1,12 +1,13 @@
 "use strict";
 window.QualityReport=(()=>{
  const E=window.QualityEngine;
- function areas(d){
+ function areas(d,region=d.view){
   const {dx,dy}=d.report.shift;
-  return d.boxes.map((box,i)=>E.area(box,d.view,i?{x:dx/d.report.width,y:dy/d.report.height}:undefined))
+  return d.boxes.map((box,i)=>E.area(box,region,i?{x:dx/d.report.width,y:dy/d.report.height}:undefined))
  }
  function draw(d,poster){
-  const {report:r,rows,frames,boxes}=d,blow=areas(d);
+  const {report:r,rows,frames,boxes}=d,blow=areas(d),analysis=areas(d,r.roi);
+  const zoomed=!!d.roi&&d.view!==d.roi;
   const cv=E.canvas(1920,poster?1660:840),g=cv.getContext('2d');
   const ink='#ebf1fc',dim='#97aabe',colors=['#58e3be','#90bbff'];
   const rect=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
@@ -25,15 +26,22 @@ window.QualityReport=(()=>{
    if(poster){
     rect(x,273,890,456,'#060b12');E.fit(g,im,x,273,890,456,boxes[i]);
     const s=Math.min(890/(boxes[i].w*im.width),456/(boxes[i].h*im.height));
-    g.strokeStyle=colors[i];g.lineWidth=3;
-    g.strokeRect(x+445+(cut.x-boxes[i].x-boxes[i].w/2)*s*im.width,501+(cut.y-boxes[i].y-boxes[i].h/2)*s*im.height,cut.w*im.width*s,cut.h*im.height*s)
+    const outline=region=>g.strokeRect(x+445+(region.x-boxes[i].x-boxes[i].w/2)*s*im.width,
+       501+(region.y-boxes[i].y-boxes[i].h/2)*s*im.height,region.w*im.width*s,region.h*im.height*s);
+    g.save();g.strokeStyle=colors[i];g.lineWidth=3;
+    if(zoomed){
+     outline(analysis[i]);
+     g.setLineDash([10,6]);g.strokeStyle='#ffca88'
+    }
+    outline(cut);
+    g.restore()
    }
    const start=poster?745:272;
    rect(x,start,890,poster?345:418,'#060b12');g.imageSmoothingEnabled=false;
    E.fit(g,im,x,start,890,poster?345:418,cut);g.imageSmoothingEnabled=true
   }
   if(poster){
-   text('量化差异     /     '+(d.roi?'选区内各指标':'全图指标 · 放大区域仅供定位'),56,1143,25,ink,true);
+   text('量化差异     /     '+(zoomed?'实线框为统计选区 · 虚线框仅供放大定位':d.roi?'手选区域指标':'全图指标 · 放大区域仅供定位'),56,1143,25,ink,true);
    r.metrics.forEach((m,i)=>{
     const x=56+(i%3)*609,y=1170+Math.floor(i/3)*105;
     rect(x,y,586,92,'#152331');text(m.label+'  '+m.unit,x+19,y+33,21,dim);
@@ -48,7 +56,7 @@ window.QualityReport=(()=>{
  }
  async function save(d,mode){
   const name='画质-'+d.rows.map(r=>r.id).join('-')+'-'+Date.now();
-  if(mode==='json')return saveJson(name,{format:'PulseLabQuality',version:1,source:d.rows,analysis:d.report,view:d.view,originalAreas:areas(d),notice:'静态图像对比，不判定作弊。'});
+  if(mode==='json')return saveJson(name,{format:'PulseLabQuality',version:1,source:d.rows,analysis:d.report,view:d.view,originalAreas:areas(d),analysisAreas:areas(d,d.report.roi),notice:'静态图像对比，不判定作弊。'});
   const blob=await new Promise(ok=>draw(d,mode==='poster').toBlob(ok,'image/png'));
   if(!blob)throw Error('图片生成失败');
   download(name+(mode==='poster'?'-报告':'-局部')+'.png',blob)

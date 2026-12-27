@@ -12,6 +12,7 @@
    <div><label>截图时点 · 视频秒数<input id="qaTimes" placeholder="2, 8, 14" maxlength="320"></label>
     <div class="row wrap"><button id="qaMark">标记当前帧</button><button id="qaImport">读取关联留图时点</button>
     <input type="number" step=".01" id="qaOffset" placeholder="偏移秒" title="视频时间减采集原始时间（秒）"></div>
+    <small id="qaTiming"></small>
     <label>静默对照 · 同一视频中没有截图的时点<input id="qaControls" placeholder="5, 11, 17" maxlength="320"></label>
     <button id="qaSham">标记当前帧为对照</button>
     <p>每组至少 3 个，任意两点建议相隔 2 秒以上。留图时间为请求中点估计，导入时需填视频相对原始采集时钟的偏移，随后逐帧校准。</p>
@@ -23,7 +24,7 @@
  let url,record,controller,file,imported;
  const reset=()=>{record=null;$('qaSave').disabled=true;list.replaceChildren();status.textContent=''};
  function clear(){
-  reset();imported=null;if(url)URL.revokeObjectURL(url);url=null;video.removeAttribute('src');video.load();
+  reset();imported=null;$('qaTiming').textContent='';if(url)URL.revokeObjectURL(url);url=null;video.removeAttribute('src');video.load();
   $('qaBody').hidden=true;$('qaTimes').value=$('qaControls').value=$('qaOffset').value='';$('qaConfirm').checked=false
  }
  on('qaClear',clear);on('qaFile',()=>$('qaPick').click());
@@ -40,16 +41,23 @@
  on('qaMark',()=>mark('qaTimes'));on('qaSham',()=>mark('qaControls'));
  for(const key of ['qaTimes','qaControls','qaOffset','qaConfirm'])on(key,()=>{
   reset();if(key!=='qaConfirm')$('qaConfirm').checked=false;
-  if(key==='qaOffset'&&imported){$('qaTimes').value='';imported=null;status.textContent='时间偏移已变更，请重新读取关联时点'}
+  if(key==='qaOffset'&&imported){$('qaTiming').textContent='';$('qaTimes').value='';imported=null;status.textContent='时间偏移已变更，请重新读取关联时点'}
  },'input');
  on('qaImport',async()=>{
   const run=window.QualityDesk?.getRun(),offset=$('qaOffset').valueAsNumber;
   if(!run||!Number.isFinite(offset))throw Error('先在画面库选择测试并填写时间偏移，允许填 0');
   const old=url;
-  const times=(await api('quality-list')).filter(x=>x.run===run&&Number.isFinite(x.stamp)&&['android','probe'].includes(x.source)).reverse().map(x=>(x.stamp+offset).toFixed(3));
+  const captures=(await api('quality-list')).filter(x=>x.run===run&&Number.isFinite(x.stamp)&&['android','probe'].includes(x.source)).reverse();
+  const times=captures.map(x=>(x.stamp+offset).toFixed(3));
   if(!times.length)throw Error('所选测试没有带时间的安卓留图');
-  if(old!==url||controller)return;
-  reset();imported={run,offset,original:times.map(t=>+(t-offset).toFixed(3))};$('qaTimes').value=times.join(', ');$('qaConfirm').checked=false;
+  if(old!==url||controller||run!==window.QualityDesk?.getRun()||offset!==$('qaOffset').valueAsNumber)return;
+  reset();
+  imported={run,offset,original:captures.map(x=>x.stamp),uncertainty_s:captures.map(x=>x.uncertainty_s??null)};
+  $('qaTimes').value=times.join(', ');$('qaConfirm').checked=false;
+  $('qaTiming').textContent='原始时点加偏移及请求误差（秒）　'+times.map((t,i)=>{
+   const error=imported.uncertainty_s[i];
+   return t+(Number.isFinite(error)?' ± '+num(error,3):'（误差未知）')
+  }).join('，');
   status.textContent='已载入测试 #'+run+' 的原始采集时间。请核准偏移，并排除对照时段内的其他操作。'
  });
  function schedule(){

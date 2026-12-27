@@ -2,11 +2,17 @@
 
 # PulseLab
 
-[中文主页](README.md) · [Source releases](https://github.com/Akira2333/PulseLab/releases) · [Android wire protocol](docs/Android上位机接口-v1.md) · [Contributing](CONTRIBUTING.md)
+[中文主页](README.md) · [Downloads](https://github.com/Akira2333/PulseLab/releases) · [Android wire protocol](docs/Android上位机接口-v1.md) · [Contributing](CONTRIBUTING.md)
 
 PulseLab is a local Windows workbench for inspecting mobile frame presentation, whole-device discharge power and hardware telemetry. It pairs with an optional Android app over authorized ADB. The desktop UI and detailed technical manuals are in Chinese.
 
-## Start offline
+## Run version 0.12.0
+
+Extract the [Windows x64 portable package](https://github.com/Akira2333/PulseLab/releases/tag/v0.12.0) and open `PulseLab.exe`. The archive includes `PulseLab-CLI.exe`, `PulseLab.apk` and the optional iOS setup scripts. Compare SHA-256 checksums before installation. Windows executables are unsigned. The Android APK uses a development signing key. Install Android SDK Platform-Tools separately for device access.
+
+New libraries start empty. Demo runs are opt-in and are kept out of the test library. Search and compare runs, export a selection or delete completed runs with confirmation. See the [CLI guide](docs/CLI.md) and [verification notes](docs/验收-0.12.md). Cross-app FPS requires a working sampler. Hiding the overlay leaves the sampler running.
+
+## Start offline from source
 
 Open PowerShell at the project root on Windows x64. The desktop core uses the Python standard library and opens in Edge or Chrome.
 

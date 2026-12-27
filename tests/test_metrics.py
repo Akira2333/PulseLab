@@ -246,13 +246,80 @@ thermal:gpu-trip=90000""")
         self.assertFalse(values["sf_suspect"])
         self.assertEqual(sf.sample(latency(*stamps))["fps"], 0)
         self.assertEqual(sf.sample(latency(*stamps))["frame_intervals_ms"], [])
+        # After a static poll the moving interval sequence starts at the first
+        # new stamp. Use three intervals to characterize a 200 ms outlier.
         values = sf.sample(latency(*stamps, stamps[-1]+16666667, stamps[-1]+33333334,
-                                   stamps[-1]+233333334))
+                                   stamps[-1]+50000001, stamps[-1]+250000001))
         self.assertEqual(values["jank"], 1)
         self.assertEqual(values["big_jank"], 1)
         self.assertEqual(values["frame_max_ms"], 200)
         self.assertEqual(values["frame_p99_ms"], 200)
         self.assertTrue(sf.sample(latency(base))["sf_suspect"])
+
+    def test_resuming_from_idle_does_not_recount_the_gap(self):
+        stream = Frames()
+        start = 10**9
+        stream.sample(latency(start), 1)
+        quiet = stream.sample(latency(start), 2)
+        fresh = [2 * start + round(i * start / 60) for i in range(1, 61)]
+        moving = stream.sample(latency(start, *fresh), 3)
+        self.assertEqual((quiet["fps"], moving["fps"], moving["sf_frames"]), (0, 60, 60))
+        self.assertEqual(len(moving["frame_intervals_ms"]), 59)
+        self.assertEqual((moving["big_jank"], moving["sf_elapsed_s"]), (0, 1))
+        stream.sample(latency(*fresh), 4)
+        one = stream.sample(latency(*fresh, 5 * start), 5)
+        self.assertEqual((one["sf_frames"], one["fps"], one["frame_intervals_ms"]), (1, 1, []))
+
+    def test_focus_activity_precedes_list_order_and_resets_on_navigation(self):
+        layers = "SurfaceView[org.lab/org.lab.Player]#4\nSurfaceView[org.lab/.Previous]#5"
+        adb = Mock()
+        def bulk(focus, t):
+            history = latency(1, t)
+            return f"@@PL:focus\n{focus}\n@@PL:layers\n{layers}\n@@PL:sf\n{history}\n@@PL:done"
+        adb.shell.side_effect = [bulk(FOCUS, 10), bulk(FOCUS, 15),
+                                 bulk(FOCUS.replace("Player", "Previous"), 25)]
+        sampler = Sampler(adb, "DEVICE", "org.lab")
+        self.assertEqual(sampler.sample()["sf_layer"], layers.splitlines()[0])
+        self.assertIsNone(sampler.sample()["fps"])
+        changed = sampler.sample()
+        self.assertEqual(changed["sf_layer"], layers.splitlines()[1])
+        self.assertIsNone(changed["fps"])
+
+    def test_delayed_frames_do_not_count_as_one_second(self):
+        stream = Frames()
+        stream.sample(latency(100), 1)
+        row = stream.sample(latency(100, *(100 + i * 33333333 for i in range(1, 43))), 2)
+        self.assertTrue(row["sf_suspect"])
+        self.assertIn("不连续", row["sf_note"])
+        self.assertEqual(row["fps"], 30)
+
+    def test_empty_buffer_stays_on_focused_activity(self):
+        from pulselab.surface import LayerTracker
+        tracker = LayerTracker()
+        layers = "VRI-org.lab/.Player#4\nSurfaceView[org.lab/.Previous]#5"
+        for i in range(4):
+            row = tracker.sample({"layers": layers, "sf": ""}, "org.lab", "org.lab.Player", i)
+            self.assertEqual(row["sf_layer"], layers.splitlines()[0])
+            self.assertIsNone(row["fps"])
+
+    def test_stale_same_activity_sibling_requires_observed_progress(self):
+        layers = "SurfaceView[org.lab/.Player]#4\nSurfaceView[org.lab/.Player]#5"
+        adb = Mock()
+        messages = []
+        for other in (None, None, None, None, 200, 201, None):
+            fields = {"focus": FOCUS, "layers": layers, "sf": latency(100)}
+            if other:
+                fields["alternate"] = latency(other)
+            messages.append("".join("@@PL:%s\n%s\n" % row for row in fields.items()) + "@@PL:done")
+        adb.shell.side_effect = messages
+        sampler = Sampler(adb, "DEVICE", "org.lab")
+        with patch("pulselab.metrics.time.monotonic", side_effect=range(7)):
+            rows = [sampler.sample() for _ in messages]
+        self.assertEqual(rows[4]["sf_layer"], layers.splitlines()[1])
+        self.assertEqual(rows[5]["sf_layer"], layers.splitlines()[0])
+        self.assertIsNone(rows[5]["fps"])
+        self.assertEqual(rows[6]["sf_layer"], layers.splitlines()[0])
+        self.assertIn("mark alternate", adb.shell.call_args_list[4].args[1])
 
     def test_invalid_and_overflow(self):
         sf = Frames()

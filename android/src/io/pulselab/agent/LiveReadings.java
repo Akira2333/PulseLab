@@ -75,7 +75,6 @@ final class LiveReadings {
         return packet == null || packet.received < 0 ? -1 : Math.max(0, now - packet.received);
     }
 
-    boolean usable() { return usable; }
     boolean localFrame() { return source == null && layer && values[0] != null; }
 
     private Double value(int i, long now) {

@@ -63,6 +63,7 @@ def _draw(values, count, rng):
 # These fields describe real events, measurement quality, data sources or derived
 # values. A synthetic FPS must not manufacture evidence for a frame audit.
 _OMIT = {
+    "sample_latency_ms", "sf_elapsed_s",
     "quality_stamp_s","quality_uncertainty_s","quality_error",
     "seq", "t", "break_before", "splice_before", "simulated", "error", "processor_errors",
     "foreground", "is_foreground", "link", "traffic_source", "warnings", "alerts",

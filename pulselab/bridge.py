@@ -38,8 +38,14 @@ def check_peer_sample(data, role):
 
 
 def adb_path(base):
-    candidates = [os.getenv("PULSELAB_ADB"), base/"platform-tools"/"adb.exe", base/"adb.exe",
-                  shutil.which("adb")]
+    candidates = [os.getenv("PULSELAB_ADB"), base/"platform-tools"/"adb.exe", base/"adb.exe"]
+    try:
+        configured = Path((base/"adb-path.txt").read_text(encoding="utf-8-sig").strip())
+        if configured.is_absolute() and configured.name.lower() == "adb.exe":
+            candidates.append(configured)
+    except (OSError, ValueError):
+        pass
+    candidates.append(shutil.which("adb"))
     for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         if os.getenv(env):
             candidates.append(Path(os.getenv(env))/"platform-tools"/"adb.exe")

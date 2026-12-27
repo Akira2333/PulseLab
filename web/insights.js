@@ -169,6 +169,18 @@ const inspection=(()=>{
  function show(out){
   let s=out.summary,h=out.hardware,config=out.profile;
   $('region').textContent=s.samples?num(s.start,2)+' – '+num(s.end,2)+' 秒':'选区无样本';
+  const quality=[
+   ['采样完整率',Number.isFinite(s.sample_coverage)?num(s.sample_coverage,1)+'%':'—'],
+   ['估算缺样',s.sample_missing??'—'],
+   ['采样耗时 P95',Number.isFinite(s.latency_p95_ms)?num(s.latency_p95_ms,1)+' ms':'—']
+  ];
+  if(!s.ios_screen&&!iosScope()){
+   const method={counted:'实计帧数',estimated:'帧率估算',mixed:'实计与估算'};
+   quality.push(['能耗口径',method[s.energy_method]||'—'],
+                ['计入帧数',num(s.energy_frames,s.energy_method==='counted'?0:1)],
+                ['能耗区间',Number.isFinite(s.energy_seconds)?num(s.energy_seconds,2)+' s':'—'])
+  }
+  $('sampleHealth').innerHTML=quality.map(([name,value])=>kv(name,value)).join('');
   if(s.ios_screen||iosScope()){
    $('summaryRows').innerHTML=[
     ['整屏平均 FPS',num(s.fps,2)],['整屏最低 FPS',num(s.fps_min,2)],['整屏最高 FPS',num(s.fps_max,2)],
@@ -217,6 +229,7 @@ const inspection=(()=>{
   drafting=false;revision++;requested='';cursor=drag=null;lo=0;hi=null;report=null;marks=[]
  }
  function update(){
+  window.PowerCalibration?.update();
   if(!schema)return;
   if(active!==rid){active=rid;invalidate()}
   const ios=iosScope(), tracks=ios?iosChannels:androidChannels;
@@ -235,7 +248,7 @@ const inspection=(()=>{
   $('markBtn').disabled=!points.length;
   draw();
   if(!rid){
-   for(let id of ['summaryRows','quality','region','hardwareInfo','markRow','eventList','eventCount','cursorTime'])$(id).textContent='';
+   for(let id of ['summaryRows','sampleHealth','quality','region','hardwareInfo','markRow','eventList','eventCount','cursorTime'])$(id).textContent='';
    return
   }
   window.Studio?.cutState();

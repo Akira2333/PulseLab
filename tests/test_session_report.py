@@ -77,6 +77,21 @@ class SessionReports(unittest.TestCase):
         self.assertNotIn("<svg ",hidden)
         self.assertIn("无有效前台读数",hidden)
 
+    def test_frame_counts_and_latency_in_subrange_html(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            for seq, fps in ((2, 120), (3, 30)):
+                raw = db.execute("SELECT point FROM samples WHERE seq=?", (seq,)).fetchone()[0]
+                point = dict(json.loads(raw), fps=fps, sf_frames=fps, current_ma=-750,
+                             frame_intervals_ms=[1000/fps]*fps, sample_latency_ms=seq*10)
+                db.execute("UPDATE samples SET point=? WHERE seq=?", (json.dumps(point), seq))
+            db.commit()
+        data = report.read_session(self.db, 7, 2, 3)
+        self.assertEqual(data["summary"]["energy_frames"], 30)
+        html = report.render(data)
+        self.assertIn("100.00 mJ", html)
+        self.assertIn("实计呈现帧", html)
+        self.assertIn("30.00 ms", html)
+
     def test_old_format_and_cli(self):
         with contextlib.closing(sqlite3.connect(self.db)) as db:
             db.executescript("DROP TABLE config; DROP TABLE marks;")

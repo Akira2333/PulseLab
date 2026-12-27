@@ -94,7 +94,7 @@ final class SelfPanel {
         connect.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
         page.add(advanced, page.label("重试时使用无线调试主页「IP 地址和端口」的端口。配对弹窗中的端口仅用于首次配对。", 12, MUTED, false), 6);
         page.add(advanced, connect, 3);
-        retry = button("重新连接", true, v -> prepare(this::activate));
+        retry = button("重新连接", true, v -> reconnect());
         forget = button("忘记授权", false, v -> forget());
         sideBySide(details, retry, forget);
     }
@@ -116,6 +116,9 @@ final class SelfPanel {
     }
 
     private boolean detailsVisible() { return details.getVisibility() == View.VISIBLE; }
+
+    void expand() { showDetails(true); }
+    void reconnect() { prepare(this::activate); }
 
     private void showDetails(boolean expand) {
         if (!expand) cancelPairing();

@@ -541,7 +541,7 @@ class DirectLifecycleTests(unittest.TestCase):
         folder = Path(work.name)
         files = [str(SRC / filename) for filename in
                  ("PageFrames.java","DirectMonitor.java","LiveReadings.java","Telemetry.java",
-                  "ReadableLoad.java","LocalCollector.java")]
+                  "ReadableLoad.java","LocalCollector.java","LocalSignals.java","LocalTwin.java")]
         for name, body in {**STUBS,"io.pulselab.agent.Lifecycle":HARNESS}.items():
             package, _, simple = name.rpartition(".")
             target = folder / (simple + ".java")

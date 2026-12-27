@@ -118,6 +118,7 @@ class QualityReview(unittest.TestCase):
         self.assertNotIn("quality_stamp_s",points[34])
         rows = quality.handle(store,"quality-list",{})
         self.assertEqual([(p["source"], p["stamp"]) for p in rows],[("probe",24.2),("probe",4.2)])
+        self.assertEqual([p["uncertainty_s"] for p in rows], [.2, .2])
         exported = projects.export_project(store,rid)
         copy = projects.import_project(store,exported)
         self.assertEqual(projects.export_project(store,copy),exported)
@@ -126,6 +127,16 @@ class QualityReview(unittest.TestCase):
         simulated = [r for r in store.points(copy) if r.get("simulated")]
         self.assertTrue(simulated)
         self.assertTrue(all(not k.startswith("quality_") for r in simulated for k in r))
+
+    def test_legacy_capture_migration_keeps_images_and_unknown_uncertainty(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE quality_images(id INTEGER PRIMARY KEY, stamp REAL, image BLOB)")
+        db.execute("INSERT INTO quality_images VALUES(1, 2.5, ?)", (b"original",))
+        quality.migrate(db)
+        quality.migrate(db)
+        self.assertEqual(db.execute("SELECT stamp, image, uncertainty_s FROM quality_images").fetchone(),
+                         (2.5, b"original", None))
 
     def test_local_ui_modules_are_registered_and_ids_unique(self):
         page = Assets()

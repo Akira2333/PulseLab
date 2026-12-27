@@ -7,6 +7,7 @@ param(
     [string] $Keystore = $env:PULSELAB_KEYSTORE,
     [string] $AliasName = "pulselab",
     [string] $BridgePython,
+    [switch] $CompileOnly,
     [switch] $TestsOnly
 )
 Set-StrictMode -Version Latest
@@ -30,10 +31,14 @@ $source = Join-Path $PSScriptRoot 'src\io\pulselab\agent'
 $testFiles = Get-ChildItem "$PSScriptRoot\tests\io\pulselab\agent\*.java" -File | Select-Object -ExpandProperty FullName
 $oldPassword = $env:PULSELAB_STOREPASS
 try {
-    Invoke-CheckedTool $javac --release 8 -encoding UTF-8 -d $testClasses "$source\Wire.java" "$source\Frames.java" "$source\Telemetry.java" @testFiles
+    Invoke-CheckedTool $javac --release 8 -encoding UTF-8 -d $testClasses "$source\Wire.java" "$source\Frames.java" "$source\Telemetry.java" "$source\OverlayPolicy.java" @testFiles
     Invoke-CheckedTool $java -ea -classpath $testClasses io.pulselab.agent.AgentTest
     if ($BridgePython) { Invoke-CheckedTool $BridgePython "$PSScriptRoot\tests\bridge_smoke.py" $java $testClasses }
-    if ($TestsOnly) { return }
+    if ($TestsOnly) {
+        Invoke-CheckedTool $javac --release 8 -encoding UTF-8 -d $testClasses "$source\LocalSignals.java" "$source\LocalTwin.java" "$PSScriptRoot\tests\localcollector\LocalSignalsTest.java"
+        Invoke-CheckedTool $java -ea -classpath $testClasses io.pulselab.agent.LocalSignalsTest
+        return
+    }
     if (-not $Sdk) { throw "Specify -Sdk or ANDROID_SDK_ROOT (SDK 34)." }
     $tools = Join-Path $Sdk "build-tools\$BuildTools"
     $platform = Join-Path $Sdk "platforms\android-34\android.jar"
@@ -70,6 +75,7 @@ try {
     Invoke-CheckedTool $javac --release 8 -encoding UTF-8 -classpath "$classes;$platform" -d $testClasses "$PSScriptRoot\tests\localcollector\LocalSignalsTest.java" "$PSScriptRoot\tests\localcollector\PageFramesTest.java"
     Invoke-CheckedTool $java -ea -classpath "$testClasses;$classes" io.pulselab.agent.LocalSignalsTest
     Invoke-CheckedTool $java -ea -classpath "$testClasses;$classes" io.pulselab.agent.PageFramesTest
+    if ($CompileOnly) { return }
     Invoke-CheckedTool $jar cf "$work\input.jar" -C $classes .
     if (!$D8Jar) {
         $studio = $env:STUDIO_HOME

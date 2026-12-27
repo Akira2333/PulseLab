@@ -31,7 +31,9 @@ kids=[StringFileInfo([StringTable('040904B0', [StringStruct('FileDescription','P
 "@ | Set-Content -Encoding ASCII -LiteralPath $versionFile
     & $python -m PyInstaller --noconfirm --log-level WARN --windowed --onefile --name PulseLab --icon $icon --version-file $versionFile --specpath $out --add-data "$root\web;web" --add-data "$root\tools\mk550_host.cs;tools" --add-data "$root\VERSION;." "$root\desktop.py"
     if ($LASTEXITCODE -ne 0) { throw "EXE build failed." }
-    Write-Host ("Built " + (Join-Path $root 'dist\PulseLab.exe'))
+    & $python -m PyInstaller --noconfirm --log-level WARN --console --onefile --name PulseLab-CLI --icon $icon --version-file $versionFile --specpath $out --add-data "$root\web;web" --add-data "$root\tools\mk550_host.cs;tools" --add-data "$root\VERSION;." "$root\cli.py"
+    if ($LASTEXITCODE -ne 0) { throw "CLI build failed." }
+    Write-Host ("Built desktop and CLI in " + (Join-Path $root 'dist'))
 } finally {
     Pop-Location
 }

@@ -1,0 +1,134 @@
+"""Review, export and remove runs. Each archive uses one immutable SQLite view."""
+import csv
+import io
+import json
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from tools import session_report
+from . import projects
+from .insights import interval_report, profile
+
+ACTIONS = {"calibrate", "context", "report", "html", "project", "project-import", "project-export",
+           "edit", "points", "examples", "runs-delete", "runs-export"}
+SUMMARY = ("id", "name", "model", "package", "started", "demo", "imported", "revision",
+           "samples", "seconds", "foreground_s", "fps", "low_1_fps", "p99_ms",
+           "power_w", "wh", "mj_per_frame", "energy_method", "energy_frames",
+           "fps_coverage", "sample_coverage", "sample_missing", "sf_gaps", "latency_p95_ms",
+           "splice_count", "simulated_samples", "ios_screen")
+LIMIT = 256 * 1024 * 1024
+
+
+def check_ids(ids):
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 100
+            or any(type(i) is not int or not 1 <= i < 2**63 for i in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("请选择 1 至 100 条不同的测试记录")
+
+
+def cell(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def csv_bytes(columns, rows):
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf)
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow(cell(row.get(key)) for key in columns)
+        if buf.tell() > LIMIT:
+            raise ValueError("导出超过 256 MiB，请缩小范围")
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def export_runs(store, ids, fmt):
+    check_ids(ids)
+    if fmt not in ("project", "html", "csv", "summary"):
+        raise ValueError("未知导出格式")
+    output = io.BytesIO()
+    size = 0
+    summaries = []
+    with store.open() as con, ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+        con.execute("BEGIN")
+        for rid in ids:
+            row = con.execute(store._meta_sql + " WHERE r.id=?", (rid,)).fetchone()
+            if not row or row["stats"] is None:
+                raise ValueError(f"记录 #{rid} 不存在或仍在采集中")
+            run = store.unpack(row)
+            if fmt == "summary":
+                if run["samples"]:
+                    run.update(session_report.read_snapshot(con, rid)["summary"])
+                summaries.append(run)
+                continue
+            if fmt == "project":
+                ext = "pulselab"
+                body = projects.export_snapshot(con, rid)
+            elif fmt == "html":
+                ext = fmt
+                if not run["samples"]:
+                    raise ValueError(f"记录 #{rid} 没有采样数据，请导出工程")
+                body = session_report.render(session_report.read_snapshot(con, rid)).encode()
+            else:
+                ext = fmt
+                points = projects.read_points(con, rid)
+                base = {key: run[key] for key in ("id", "demo", "model", "name", "package", "revision")}
+                columns = list(dict.fromkeys([*base, *(k for p in points for k in p)]))
+                body = csv_bytes(columns, (dict(p, **base) for p in points))
+            size += len(body)
+            if size > LIMIT:
+                raise ValueError("导出超过 256 MiB，请分批选择记录")
+            prefix = "demo" if run["demo"] else "run"
+            archive.writestr(f"{prefix}-{rid}.{ext}", body)
+        if summaries:
+            archive.writestr("summary.csv", csv_bytes(SUMMARY, summaries))
+    return output.getvalue()
+
+
+def handle(store, op, data):
+    if op == "project-import":
+        return projects.import_project(store, data)
+    if op == "examples":
+        return store.examples()
+    if op == "runs-delete":
+        if type(data.get("demo")) is not bool:
+            raise ValueError("请确认所选记录类型")
+        return store.delete_runs(data.get("ids"), data["demo"])
+    if op == "runs-export":
+        return export_runs(store, data.get("ids"), data.get("format"))
+    rid = int(data["id"])
+    if op == "project-export":
+        return projects.export_project(store, rid)
+    if op == "project":
+        return projects.project(store, rid)
+    if op == "edit":
+        return projects.edit(store, rid, data)
+    if op == "points":
+        return store.points(rid, int(data.get("after", -1)))
+    start, end = data.get("start", 0), data.get("end")
+    if op == "html":
+        return session_report.render(session_report.read_session(store.db, rid, start, end))
+    run, context, points = store.report_inputs(rid, with_points=op != "context")
+    context["profile"] = profile(context["profile"])
+    if op == "calibrate":
+        from .calibration import calibrate
+        if (run["open"] or run["demo"] or run.get("ios_screen") or run["splice_count"]
+                or run["has_simulated"] or context.get("exclusions")):
+            raise ValueError("校准需要完整且已结束的 Android 实测记录，请先恢复时间轴")
+        text = data.get("text")
+        if not isinstance(text, str) or len(text.encode()) > 8 * 1024 * 1024:
+            raise ValueError("功率计文件应为 8 MiB 以内的 UTF-8 CSV")
+        result = calibrate(points, text.lstrip("\ufeff"), data.get("offset", 0))
+        return dict(result, id=rid, revision=run["revision"])
+    if op == "context":
+        return context
+    result = interval_report(points, context["profile"], run["interval"], start, end)
+    result.update(revision=run["revision"], hardware=context["hardware"],
+                  exclusions=context.get("exclusions", []),
+                  marks=[m for m in context["marks"] if start <= m["t"] and (end is None or m["t"] <= end)],
+                  run={k:run[k] for k in ("name","model","id","demo","package","interval","started")
+                       + projects.VIEW_FIELDS})
+    result.update({k:run[k] for k in projects.VIEW_FIELDS})
+    return result

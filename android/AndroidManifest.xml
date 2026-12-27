@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.pulselab.agent" android:versionCode="12" android:versionName="0.11.1">
+    package="io.pulselab.agent" android:versionCode="13" android:versionName="0.12.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -33,6 +33,7 @@
             android:taskAffinity="io.pulselab.agent.display" android:excludeFromRecents="true"
             android:screenOrientation="locked"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
+        <receiver android:name=".MonitorNotice" android:exported="false" />
         <service android:name=".SelfWorker" android:exported="false" android:process=":wireless" />
         <service android:name=".AgentService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />

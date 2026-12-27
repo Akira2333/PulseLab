@@ -21,7 +21,7 @@ VERSION = (ROOT/"VERSION").read_text().strip()
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js","text/javascript"),
          "/insights.js": ("insights.js","text/javascript"),
          "/style.css": ("style.css","text/css"), "/logo.svg": ("logo.svg","image/svg+xml")}
-for name in ("quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
+for name in ("calibration.js","records.js","records.css","charts.js","forecast.js","quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
     FILES["/"+name] = (name, "text/css" if name.endswith(".css") else "text/javascript")
 
 
@@ -66,7 +66,7 @@ class API(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length",0))
             op = self.path[5:]
-            limit = {"display-match":12,"display-export":32,"display-review":4,"quality-add":28,"project-import":128, "edit":18, "ocr":10}.get(op,2)
+            limit = {"calibrate":18,"display-match":12,"display-export":32,"display-review":4,"quality-add":28,"project-import":128, "edit":18, "ocr":10}.get(op,2)
             if not 0 <= length <= limit*1024*1024:
                 raise ValueError("请求超过 %d MiB" % limit)
             body = self.rfile.read(length)
@@ -87,7 +87,7 @@ class API(BaseHTTPRequestHandler):
                 result = True
             else:
                 result = self.server.lab.handle(op,data)
-            if op=="project-export":
+            if op in ("project-export", "runs-export"):
                 return self.send(200,result,"application/octet-stream")
             self.send(200,encode(dict(data=result,version=VERSION)).encode())
         except Exception as exc:
@@ -137,7 +137,7 @@ def lock_home(home):
     return handle
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--home",type=Path,default=Path(os.getenv("LOCALAPPDATA",str(Path.home())))/"PulseLab")
     parser.add_argument("--headless", action="store_true")
@@ -146,7 +146,7 @@ def main():
     parser.add_argument("--android-agent", help="external v1 Android applicationId, no install or bundled collector")
     parser.add_argument("--check-agent", type=Path, metavar="NEW_JSON", help="test one external agent and exit")
     parser.add_argument("--port", type=int,default=0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.check_agent:
         if not args.android_serial or not args.android_agent or args.offline:
             parser.error("--check-agent requires --android-serial and --android-agent, without --offline")
@@ -154,7 +154,7 @@ def main():
         ok = write_check(BASE, args.check_agent, args.android_serial, args.android_agent)
         raise SystemExit(0 if ok else 1)
     token = os.getenv("PULSELAB_TOKEN") if args.headless else None
-    if args.headless and (not token or len(token)<32 or not token.isascii()):
+    if args.headless and (not token or len(token)<32 or not all(33 <= ord(c) <= 126 for c in token)):
         raise ValueError("无界面模式需要设置至少 32 位 ASCII 环境变量 PULSELAB_TOKEN")
     args.home.mkdir(parents=True,exist_ok=True)
     handle = lock_home(args.home)

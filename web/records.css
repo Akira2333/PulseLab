@@ -1,0 +1,239 @@
+/* Compact desktop shell. Keep the workflow visible on a 720 px display. */
+:root{--side:202px;--focus:#5decc4;--edge:#27313e;--dim:#8a9aaf}
+body{font-family:"Segoe UI Variable","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+body>aside{z-index:3;padding-inline:13px;background:#10151d}
+.brand{margin:22px 12px 26px;gap:11px;letter-spacing:-.45px}
+.brand img{width:31px}
+#nav,.asideBottom{gap:3px}
+#nav small{letter-spacing:.06em;margin:15px 0 3px;padding:0 13px;font-size:11px;color:#8190a4}
+#nav small:first-child{margin-top:0}
+aside button{height:41px;border-radius:8px;font-size:13.5px;padding-inline:13px;gap:12px}
+aside button.active,aside button.active:hover:not(:disabled){background:#163530;color:#65eacc}
+aside button.active svg{stroke-width:2}
+aside button svg{width:18px;height:18px}
+.asideBottom{padding-top:20px}
+.asideBottom button{height:36px;font-size:13px}
+footer{padding:15px 8px}
+main>header{height:64px;background:#10151c}
+#deviceCount .led{margin-right:2px}
+.heading{margin-block:1px 23px}
+.heading .actions,.plotCard>.row:first-child,.plotCard .actions,.heading{flex-wrap:wrap}
+.heading h1{font-size:25px;letter-spacing:-.025em}
+#demoBanner{border:1px solid #694d34;background:#2c221a;padding:8px 15px;border-radius:10px;font-size:13px;color:#ffd29e;margin-bottom:16px}
+#demoBanner button{color:inherit;text-decoration:underline;text-underline-offset:4px}
+#records{gap:20px;min-width:0}
+.recordTabs{display:flex;align-items:center;gap:26px;border-bottom:1px solid var(--edge)}
+.recordTabs button,.recordTabs button:hover:not(:disabled){background:none;border:0;padding:1px 0 12px;color:var(--muted);border-bottom:2px solid transparent;border-radius:0}
+.recordTabs button{font-size:14px;font-weight:600}
+.recordTabs button:hover:not(:disabled){color:var(--ink)}
+.recordTabs button[aria-pressed=true]{color:var(--green);border-bottom-color:var(--green)}
+.recordTabs button span{display:inline-block;background:#202934;color:#b8c5d7;padding:1px 7px;font:12px/18px var(--mono);border-radius:6px}
+.recordTabs button[aria-pressed=true] span{color:var(--green);background:#15342f}
+.recordTabs button span:empty{display:none}
+#recordWelcome{
+ position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(330px,1fr) minmax(300px,1fr);
+ align-items:center;gap:3vw;min-height:clamp(325px,49vh,475px);overflow:hidden;
+ border-radius:16px;border:1px solid #2a3946;background:radial-gradient(ellipse at 77% 55%,#16484a70,transparent 47%),linear-gradient(122deg,#171f2a 0%,#111a25 62%,#0e1d24 100%)
+}
+#recordWelcome:before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(#63869066 .8px,transparent 1px);background-size:19px 19px;mask-image:linear-gradient(105deg,transparent 33%,#000 90%)}
+.recordArt{display:block;width:100%;max-width:500px;justify-self:center;margin-right:9%}
+.welcomeIntro{padding:38px 0 38px clamp(36px,5.3vw,98px)}
+.welcomeIntro h2{font-size:clamp(22px,2vw,31px);font-weight:650;line-height:1.4;letter-spacing:-.03em}
+.welcomeIntro p{max-width:370px;margin:12px 0 27px;color:#acbbcd;font-size:14px;line-height:1.9}
+.welcomeIntro button.primary{min-width:126px;min-height:42px}
+.welcomeIntro button.bare{padding:9px 12px;color:#c2ccda}
+#recordList{padding:0;overflow:hidden;border-radius:13px}
+.recordFilter,.recordBatch,.recordFoot{display:flex;align-items:center;gap:10px;padding:18px 20px}
+.recordFilter{flex-wrap:wrap;border-bottom:1px solid var(--edge)}
+.recordFilter select{width:auto;max-width:190px;height:37px;padding-block:6px}
+.recordSearch{display:flex;align-items:center;position:relative;min-width:210px;flex:1}
+.recordSearch i{position:absolute;left:12px;pointer-events:none}
+.recordSearch input{width:100%;padding:7px 13px 7px 38px;height:37px;font-size:13px}
+.recordSearch input::placeholder{color:#8999ad}
+.recordBatch,.recordFoot{justify-content:space-between;font-size:13px;color:var(--muted)}
+.recordBatch{padding-block:12px;flex-wrap:wrap}
+.recordBatch button,#recordPager button{font-size:13px;padding:5px 11px;gap:6px}
+.recordBatch button svg{width:15px;height:15px}
+.recordBatch .actions{gap:8px}
+#batchRemove:enabled,[data-remove-run]:hover:not(:disabled){color:var(--red);border-color:#65333e;background:#35232b}
+#batchRemove:hover:enabled{background:#492833}
+#batchCancel{color:var(--green)}
+.recordScroll{overflow:auto;scrollbar-width:thin}
+#recordTable{margin:0;table-layout:fixed;min-width:895px}
+#recordTable th{background:#101720;font-size:12px;line-height:24px;padding-block:9px;color:#96a6bc}
+#recordTable th button{width:100%;border:0;background:none;color:inherit;font-size:inherit;padding:2px 0;gap:5px;justify-content:flex-end}
+#recordTable th button:hover{color:var(--ink)}
+#recordTable th[aria-sort] button{color:var(--green)}
+#recordTable th[aria-sort] button:after{content:"";border:4px solid transparent;border-top:5px solid currentColor;border-bottom:0}
+#recordTable th[aria-sort="ascending"] button:after{transform:rotate(180deg)}
+#recordTable :is(th,td):first-child{width:47px;text-align:center;padding-left:18px}
+#recordTable :is(th,td):nth-child(2){width:23%}
+#recordTable :is(th,td):nth-child(3){width:auto}
+#recordTable :is(th,td):nth-child(4){width:148px}
+#recordTable :is(th,td):nth-child(5){width:91px}
+#recordTable :is(th,td):nth-child(6){width:91px}
+#recordTable :is(th,td):nth-child(7){width:83px}
+#recordTable :is(th,td):last-child{width:144px;padding-right:19px}
+#recordTable :is(th,td):is(:nth-child(2),:nth-child(3),:nth-child(4)){text-align:left}
+#recordTable th:is(:nth-child(2),:nth-child(3),:nth-child(4)) button{justify-content:start}
+#recordTable td{font:13px/1.65 var(--mono);color:#d4deeb;overflow:hidden;text-overflow:ellipsis;padding-block:13px}
+#recordTable tr.isPicked{background:#183231}
+#recordTable tbody tr:hover{background:#1e2a36}
+#recordTable tbody tr.isPicked:hover{background:#1c3939}
+#recordTable input[type=checkbox]{width:15px;height:15px;accent-color:var(--green);cursor:pointer;vertical-align:middle;margin:0}
+#recordTable input:disabled{opacity:.4}
+#recordTable :is(td:nth-child(2),td:nth-child(3),td:last-child){font-family:inherit}
+#recordTable b,.recordName,#recordTable small{max-width:100%;display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;line-height:22px}
+#recordTable b{font-weight:500}
+#recordTable small,.recordMeta{font-size:12px;line-height:19px;color:var(--muted)}
+.recordName{background:none;padding:0;border:0;border-radius:4px;color:var(--ink);font-size:14px;font-weight:600}
+.recordName:hover:not(:disabled){background:none;color:var(--green);text-decoration:underline;text-underline-offset:4px}
+.recordMeta{display:flex;gap:9px;align-items:center}
+.recordMeta .led{margin-right:5px;width:6px;height:6px}
+.recordMeta .running,#recordTable td.fpsValue,.recordReview{color:var(--green)}
+.recordMeta .simulated{color:var(--gold)}
+#recordTable td .actions{justify-content:end;gap:3px}
+#recordTable .recordReview{color:var(--green)}
+#recordTable button.bare{padding:6px}
+#recordTable button svg{width:16px;height:16px}
+#noMatches{padding:70px;text-align:center;color:var(--muted);border-bottom:1px solid var(--edge)}
+.recordFoot{padding-block:16px}
+.recordFoot small{font-size:12px}
+#recordPager{font:13px var(--mono);white-space:nowrap;gap:11px}
+#recordPager button{padding-inline:5px}
+#recordRemove .actions,#recordExport .actions{justify-content:end}
+#recordRemove ul{padding:0;list-style:none;max-height:32vh;overflow:auto;background:#10151c;border-radius:9px}
+#recordRemove li{font-size:13px;margin:0;padding:9px 13px;overflow-wrap:anywhere;border-bottom:1px solid var(--edge)}
+#removeError{color:var(--red)}
+#exportFormats{border:none;margin:0;padding:0;display:grid;gap:8px}
+#exportFormats label{display:flex;gap:11px;align-items:center;margin:0;padding:11px 13px;border:1px solid var(--edge);color:var(--ink);border-radius:9px;cursor:pointer}
+#exportFormats label:has(:checked){background:#15322f;border-color:#3ba892}
+#exportFormats label small{display:block;margin-top:2px;font-size:12px}
+#exportFormats input{width:15px;height:15px;margin:0;accent-color:var(--green)}
+#sampleHealth{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 15px;margin-top:10px;padding:9px 14px;background:#10161e;border-radius:9px}
+#sampleHealth:empty{display:none}
+#sampleHealth .kv{flex-wrap:wrap;gap:4px 8px}
+#sampleHealth .kv b{max-width:none}
+@media(max-height:820px){
+ .brand{margin:17px 12px 20px}#nav small{margin-top:11px}aside button{height:36px}
+ .asideBottom{padding-top:14px}.asideBottom button{height:33px}footer{padding:12px 6px}
+}
+@media(max-height:740px){
+ .brand{margin:15px 12px 13px}#nav small{margin-top:8px}aside button{height:34px}
+ .asideBottom{padding-top:10px}.asideBottom button{height:31px}footer{padding:11px 6px}
+}
+@media(max-width:1270px){
+ :root{--side:171px}.recordFilter,.recordBatch,.recordFoot{padding-inline:15px}
+ #recordTable{min-width:837px}
+ #recordTable :is(th,td):nth-child(2){width:21%}
+ #recordTable :is(th,td):nth-child(4){width:136px}
+ #recordTable :is(th,td):last-child{width:130px;padding-right:12px}
+ #recordTable :is(th,td):nth-child(5){width:84px}
+ #recordTable :is(th,td):nth-child(6){width:85px}
+ #recordTable :is(th,td):nth-child(7){width:75px}
+}
+@media(max-width:1080px){
+ :root{--side:150px}aside button{gap:9px;padding-inline:10px}
+ .brand{margin-inline:8px}.recordFilter select{max-width:145px}
+ #sampleHealth{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1040px){
+ #recordTable{min-width:670px}
+ #recordTable :is(th,td):nth-child(4){width:103px;white-space:normal}
+ #recordTable :is(th,td):first-child{width:36px;padding-left:8px}
+ #recordTable :is(th,td):last-child{width:120px}
+ #recordTable td{font-size:12px}
+ #recordTable :is(th,td){padding-inline:5px}
+ #recordTable :is(th,td):nth-child(2){width:21%}
+ #recordTable :is(th,td):nth-child(6){width:78px}
+ #recordTable :is(th,td):nth-child(7){width:66px}
+ .recordSearch{min-width:185px}
+}
+@media(max-width:920px){
+ body{min-width:0}
+ .split,.mainGrid{grid-template-columns:minmax(0,1fr)}
+ .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #recordWelcome{grid-template-columns:minmax(0,1fr);text-align:center;gap:2px;min-height:0}
+ .recordArt{grid-row:1;margin:0 auto;width:245px}
+ .welcomeIntro{padding:0 18px 28px}.welcomeIntro p{margin:12px auto 20px}.welcomeIntro .row{justify-content:center}
+ .recordSearch{min-width:100%}
+ .recordFilter select{max-width:100%;flex:1}
+ .heading{gap:8px}
+ .heading .actions{flex-wrap:wrap}
+ #history{max-width:40vw}
+}
+@media(max-width:775px){
+ body>aside{position:static;padding:0 14px;border-right:0;border-bottom:1px solid var(--edge)}
+ .brand{margin:10px 0}.brand img{width:24px}
+ #nav,.asideBottom{display:flex;overflow-x:auto;gap:6px}
+ #nav{padding-bottom:9px}#nav button{font-size:13px;flex-shrink:0}
+ #nav small,footer,main>header .crumb{display:none}
+ .asideBottom{position:absolute;top:10px;right:13px;padding:0}
+ .asideBottom button{font-size:12px}
+ main{margin:0}main>header{height:52px;justify-content:end;padding:0 14px}
+ .heading .actions button,.actions button{padding:7px 9px;gap:5px}
+ .heading h1{font-size:22px}.recordFilter select{flex-basis:42%}
+ .recordBatch .actions button{padding:6px 9px}.recordFoot{flex-wrap:wrap}
+ #details{grid-template-columns:repeat(2,minmax(0,1fr))}
+ section{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+#calOpen{font-size:13px;gap:6px;padding:5px 10px}
+#calOpen svg{width:15px;height:15px}
+#calibration{width:min(600px,94vw);max-height:92vh}
+#calibration label{margin:14px 0 4px}
+#calibration small{font-size:12px;line-height:1.8}
+#calibration .actions{justify-content:end}
+#calibration input[type=file]{overflow:hidden;text-overflow:ellipsis}
+#calibration input::file-selector-button{color:#d6e5ef;border:1px solid #364352;background:#1a2633;border-radius:6px;padding:6px 12px;margin-right:14px;cursor:pointer}
+#calFileHint code{color:var(--green);font-size:13px}
+#calStatus{color:var(--gold)}
+#calRun{overflow-wrap:anywhere}
+#calMeans{display:grid;grid-template-columns:repeat(3,1fr);border-radius:10px;background:#0e191f;padding:13px;color:var(--muted);font-size:13px}
+#calMeans b{display:block;font:600 20px/1.6 "Segoe UI",sans-serif;color:var(--green)}
+#calStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;margin-block:12px}
+#calStats .kv{border-bottom:1px solid var(--edge)}
+#calFit{font-size:13px;color:var(--ink)}
+#calAdvice{padding:10px 13px;border-radius:8px;background:#192630;color:#cadaeb}
+@media(max-width:540px){
+ #calStats,#calMeans{grid-template-columns:minmax(0,1fr)}
+ #calMeans div{display:flex;justify-content:space-between;align-items:center}
+}
+#noRun{display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(45px,9vw,120px) 25px}
+#noRun i{width:54px;height:54px;display:grid;place-items:center;background:#15332f;border:1px solid #255848;border-radius:15px;color:var(--green);margin-bottom:20px}
+#noRun svg{width:27px;height:27px}
+#noRun button svg{width:17px;height:17px}
+#noRun h2{font-size:21px}
+#noRun p{font-size:14px;margin:10px 0 26px}
+#recordTable th,.recordFoot small{font-size:13px}
+#recordTable td button.bare{font-size:13px}
+#recordTable .recordMeta,#recordTable small{color:#acb9cb}
+#monitor .metric small,#monitor .plotCard small{font-size:13px}
+#monitor .metric small{display:inline-block;position:relative;z-index:1;text-shadow:0 1px 3px #10161f}
+#monitor .plotCard>.row:first-child{row-gap:8px}
+#monitor .plotCard .actions{gap:7px}
+#monitor .plotCard .actions>button{padding:7px 11px}
+#monitor .plotCard .actions>.square{padding:7px}
+#details .kv span{white-space:nowrap}
+#monitor .deviceCard .model{overflow-wrap:anywhere}
+#monitor .metric{min-height:134px}
+@media(max-width:1080px){
+ #recordTable th{font-size:12px}
+ #monitor .plotCard .actions>button{padding:6px 8px}
+ #monitor .plotCard .actions{gap:6px}
+ #monitor .plotCard .actions button[data-s]{padding:5px 7px}
+ .brand{font-size:18px;gap:7px}
+ .brand img{width:26px}
+ .asideBottom footer{padding-inline:2px;font-size:12px}
+ #monitor .metric .spark{opacity:.8;height:35px}
+ #monitor .metric small{font-size:12px}
+ #monitor .metric .number{white-space:nowrap}
+}
+@media(max-width:650px){
+ #monitor #details{grid-template-columns:minmax(0,1fr)}
+ #monitor .metric{height:auto;min-height:122px}
+ #monitor .metric .spark{height:29px;width:32%}
+ #monitor .metric strong{font-size:23px}
+ #monitor .metric em{font-size:11px;margin-left:4px}
+ #monitor .metric small{white-space:normal}
+}

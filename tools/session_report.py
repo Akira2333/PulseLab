@@ -28,25 +28,29 @@ def read_session(database, run_id, start=0, end=None):
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        row = conn.execute("SELECT id,name,model,package,started,interval,demo,stats IS NULL AS live "
-                           "FROM runs WHERE id=?", (run_id,)).fetchone()
-        if not row:
-            raise ValueError("没有此编号的会话")
-        config = conn.execute("SELECT profile,hardware FROM config WHERE run=?", (run_id,)).fetchone() \
-            if "config" in tables else None
-        hardware = json.loads(config["hardware"] or "{}") if config else {}
-        settings = profile(json.loads(config["profile"] or "{}") if config else {})
-        # Replay before filtering. A deleted segment changes the timestamps of
-        # later marks, and a simulation needs support outside the export range.
-        view = read_view(conn, run_id, interval=row["interval"])
-        def selected(item):
-            return start <= item["t"] and (end is None or item["t"] <= end)
-        marks = [mark for mark in view["marks"] if selected(mark)]
-        points = [point for point in view["points"] if selected(point)]
-        for point in points:
-            if point.get("ios_sample") != 1:
-                point["power_w"] = battery_power(point)
+        return read_snapshot(conn, run_id, start, end)
+
+
+def read_snapshot(conn, run_id, start=0, end=None):
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    row = conn.execute("SELECT id,name,model,package,started,interval,demo,stats IS NULL AS live "
+                       "FROM runs WHERE id=?", (run_id,)).fetchone()
+    if not row:
+        raise ValueError("没有此编号的会话")
+    config = conn.execute("SELECT profile,hardware FROM config WHERE run=?", (run_id,)).fetchone() \
+        if "config" in tables else None
+    hardware = json.loads(config["hardware"] or "{}") if config else {}
+    settings = profile(json.loads(config["profile"] or "{}") if config else {})
+    # Replay before filtering. A deleted segment changes the timestamps of
+    # later marks, and a simulation needs support outside the export range.
+    view = read_view(conn, run_id, interval=row["interval"])
+    def selected(item):
+        return start <= item["t"] and (end is None or item["t"] <= end)
+    marks = [mark for mark in view["marks"] if selected(mark)]
+    points = [point for point in view["points"] if selected(point)]
+    for point in points:
+        if point.get("ios_sample") != 1:
+            point["power_w"] = battery_power(point)
     if not points:
         raise ValueError("区间内没有采样记录")
     report = interval_report(points, settings, row["interval"], start, end)
@@ -257,11 +261,18 @@ def render(data):
                  ("放电功率读数", "power_samples", 0, "次"), ("电池端平均功率估算", "power_w", 3, "W"))
     summary = "".join(f'<article><small>{label}</small><strong class="accent">'
                       f'{number(s[k],digits,unit)}</strong></article>' for label,k,digits,unit in cards)
+    method = {"counted": "实计呈现帧", "estimated": "按速率估算", "mixed": "实计与估算并用"}
     details = pairs((
         ("累计前台时长",number(s["foreground_s"],2,"秒")),
         ("有效放电时长",number(s["seconds"],2,"秒")),
         ("放电能量",number(s["wh"] if s["seconds"] else None,5,"Wh")),
         ("每帧能耗",number(s["mj_per_frame"],2,"mJ")),
+        ("能耗分母",method.get(s.get("energy_method"), "—")),
+        ("能耗对应帧数",number(s.get("energy_frames"),2)),
+        ("能耗对应时长",number(s.get("energy_seconds"),2,"秒")),
+        ("采样完整率",number(s.get("sample_coverage"),2,"%")),
+        ("估计缺样",number(s.get("sample_missing"),0,"次")),
+        ("采样耗时 P95",number(s.get("latency_p95_ms"),2,"ms")),
         ("有效帧间隔数",s["intervals"]),("帧率样本覆盖率",number(s["fps_coverage"],1,"%")),
         ("目标达成率",number(s["meet_pct"],1,"%")),("帧率标准差",number(s["fps_std"],2,"FPS")),
         ("卡顿 / 严重卡顿",number(s["jank_total"],0)+" / "+number(s["big_jank_total"],0)),
@@ -293,6 +304,11 @@ def render(data):
     polarity = (f"<p>{inverted} 个前台点的 BatteryManager 原始电流为正，手机明确报告断电放电。已按放电方向校正，原始电流保存在样本中。</p>" if inverted else "")
     coverage = f'{s["active"]} 个处于前台，{supply} 个前台点有外部供电。'
     policy = "目标达成率为呈现帧率达到目标值 95% 的有效样本占比。1% Low 按最慢 1% 的帧间隔均值换算，少于 100 个间隔时不计算。横线表示缺少有效数据。"
+    if s.get("fps_method") == "counted":
+        policy += "平均帧率采用连续有效窗口内的新呈现帧数除以对应时长。"
+    elif s.get("fps_method") == "sampled":
+        policy += "平均帧率为有效读数的算术平均。"
+    policy += "每帧能耗只使用帧数与放电功率同时可用的时段。缺样数按轮询节奏与失败记录估计。"
     timeline = "前台时间轴"
     legend = "断点表示缺样或前台变化。绿色实线表示拼接处，琥珀色底表示模拟补点。"
     footer = "相邻有效前台放电样本按时间积分。整机功耗含屏幕、后台服务和采集开销。外接电源状态下的电池净电流无法代表整机输入功率。帧率差异仅供复核，不能单独证明插帧或上报异常。"

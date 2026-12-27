@@ -44,8 +44,10 @@ def export(d):
                                p['power_w'],p['battery_c'],int(keep)])
             table('raw-%d.csv'%i,writer)
         table("comparison.csv",result)
-        table("stages.csv",[["model","level_pct","apl_pct","nits","source","system_W","black_W","delta_W","kept","total","note","run_index","started","alias"]]+
-              [[safe(r["model"]),t['level'],t['apl'],t['nits'],t['source'],t['value'],t['base'],t['delta'],t['kept'],t['total'],t['note'],i,r['started'],safe(r['alias'])]
+        table("stages.csv",[["model","level_pct","apl_pct","nits","source","system_W","black_W","delta_W","kept","total","note","run_index","started","alias",
+                              "nits_start","nits_end","nits_drift_pct"]]+
+              [[safe(r["model"]),t['level'],t['apl'],t['nits'],t['source'],t['value'],t['base'],t['delta'],t['kept'],t['total'],t['note'],i,r['started'],safe(r['alias']),
+                t.get('nits_start'),t.get('nits_end'),t.get('nits_drift_pct')]
                for i,r in enumerate(runs,1) for t in r['stages']])
         for key in ('curves','comparison'):
             data=base64.b64decode(d[key],validate=True)

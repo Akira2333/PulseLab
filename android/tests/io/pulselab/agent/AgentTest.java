@@ -70,6 +70,30 @@ public final class AgentTest {
         assert Telemetry.metric("cpu=101&fps=60", "cpu", 100) == null;
         assert Telemetry.metric("cpu=NaN", "cpu", 100) == null;
     }
+    private static void overlay() {
+        assert OverlayPolicy.opacity(0) == 25;
+        assert OverlayPolicy.opacity(74) == 74;
+        assert OverlayPolicy.opacity(150) == 100;
+        assert OverlayPolicy.position(-60, 1080, 310) == 0;
+        assert OverlayPolicy.position(920, 1080, 310) == 770;
+        assert OverlayPolicy.position(10, 200, 330) == 0;
+        for (int mask = 0; mask < 128; mask++) {
+            boolean shown = OverlayPolicy.visible((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0,
+                    (mask & 8) != 0, (mask & 16) != 0, (mask & 32) != 0, (mask & 64) != 0);
+            assert shown == (mask == 35);
+        }
+        assert OverlayPolicy.waiting("ready", true, true, false, true).equals("已暂停");
+        assert OverlayPolicy.waiting("baseline", false, true, false, true).equals("正在建立基线");
+        assert OverlayPolicy.waiting("no_layer", false, true, false, true).equals("等待可用图层");
+        assert OverlayPolicy.waiting("no_layer", true, true, true, true).equals("等待电脑呈现帧");
+        long missing = OverlayPolicy.missingSince(0, 1000, true, false);
+        assert missing == 1000;
+        assert !OverlayPolicy.fallback(missing, 5999);
+        assert OverlayPolicy.fallback(OverlayPolicy.missingSince(missing, 6000, true, false), 6000);
+        assert OverlayPolicy.missingSince(missing, 6000, true, true) == 0;
+        assert OverlayPolicy.missingSince(missing, 6000, false, false) == 0;
+    }
+
     private static void camera() {
         ByteBuffer padded = ByteBuffer.allocate(150 * 36 + 3);
         padded.position(3);
@@ -93,8 +117,9 @@ public final class AgentTest {
     public static void main(String[] args) throws Exception {
         if (!AgentTest.class.desiredAssertionStatus()) throw new IllegalStateException("Enable -ea");
         battery();
+        overlay();
         camera();
         protocol();
-        System.out.println("PulseLab JVM tests passed: battery and power, overlay values, Y-plane and frame queue, signed wire protocol.");
+        System.out.println("PulseLab JVM tests passed: battery and power, overlay policy and FPS fallback, Y-plane and frame queue, signed wire protocol.");
     }
 }

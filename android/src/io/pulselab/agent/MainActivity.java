@@ -7,8 +7,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -23,7 +21,6 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Locale;
@@ -38,37 +35,34 @@ public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private DirectMonitor direct;
     private long overlayStopVersion;
-    private TextView pauseSampler;
     private SharedPreferences prefs;
-    private LinearLayout page, cameraPanel, powerPanel;
+    private CameraPanel cameraPanel;
     private ScrollView scroll;
-    private TextView state, connection, monitorButton, cameraButton, camStatus, watts, explanation, notifyButton;
-    private TextView performanceTitle, performanceStatus, intervalButton, displayButton, samplerStatus;
-    private Switch localSampler;
+    private TextView state, connection, monitorButton, watts, explanation, notifyButton;
+    private TextView performanceTitle, performanceStatus, intervalButton, displayButton;
+    private SamplerPanel sampler;
     private SelfPanel self;
     private WindowCadence cadence;
-    private Switch overlay;
-    private ImageView preview;
+    private OverlayControls overlay;
+    private MetricGrid metrics;
     private PowerTrace trace;
-    private final TextView[] cells = new TextView[Readout.ALL.length];
-    private final TextView[] headings = new TextView[Readout.ALL.length];
-    private final LinearLayout[] tiles = new LinearLayout[Readout.ALL.length];
-    private final LinearLayout[] rows = new LinearLayout[(Readout.ALL.length + 1) / 2];
-    private int cardMode = -1;
-    private final int[] pixels = new int[Frames.WIDTH * Frames.HEIGHT];
-    private Frames.Frame drawn;
     private Object pendingPair;
     private boolean resumed, granted, awaitingOverlay;
     private long lastUpdate;
+    private final Runnable onReadoutChanged = this::refreshDisplay;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences(Readout.PREFS, MODE_PRIVATE);
+        if (saved != null) {
+            awaitingOverlay = saved.getBoolean("awaitingOverlay");
+            overlayStopVersion = saved.getLong("overlayStopVersion");
+        }
         cadence = new WindowCadence(this, prefs);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(DARK);
-        page = column();
+        LinearLayout page = column();
         page.setPadding(dp(18), dp(16), dp(18), dp(32));
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         setContentView(scroll);
@@ -80,23 +74,23 @@ public final class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_pulse);
         brand.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView heading = label("  PulseLab", 23, FG, true);
+        TextView heading = label("  PulseLab", 22, FG, true);
         brand.addView(heading, flex());
         state = label("", 12, GREEN, true);
+        state.setMaxWidth(dp(154));
         state.setBackground(round(TINT, 16, 0));
         state.setPadding(dp(10), dp(6), dp(10), dp(6));
         brand.addView(state);
         add(page, brand, 0);
         TextView device = label(Build.MANUFACTURER + "  " + Build.MODEL + "   /   Android " +
             Build.VERSION.RELEASE, 15, FG, true);
-        add(page, device, 20);
+        add(page, device, 16);
         connection = label("", 13, MUTED, false);
         add(page, connection, 5);
         monitorButton = action("");
         monitorButton.setOnClickListener(v -> {
             if (AgentService.current == null) {
-                startForegroundService(new Intent(this, AgentService.class));
-                requestNotifications();
+                beginMonitoring();
             } else {
                 prefs.edit().putBoolean(AgentService.STOPPED,true)
                         .putLong(AgentService.STOP_VERSION, AgentService.stopVersion(this) + 1).apply();
@@ -106,41 +100,24 @@ public final class MainActivity extends Activity {
             ui.postDelayed(this::refreshDisplay, 100);
         });
         add(page, monitorButton, 14);
-        notifyButton = action("开启通知，允许从通知栏结束监测");
+        notifyButton = action("允许通知，随时恢复浮窗或结束监测");
         style(notifyButton, CARD, MUTED);
         notifyButton.setOnClickListener(v -> requestNotifications());
         add(page, notifyButton, 8);
 
-        cameraPanel = panel();
-        add(page, cameraPanel, 16);
-        add(cameraPanel, label("光学复核", 19, FG, true), 0);
-        add(cameraPanel, label("对准测试屏并固定机位。授权后，电脑可通过 USB 启停后置相机并读取 64 × 36 灰度帧。切到后台将撤销授权。", 13, MUTED, false), 8);
-        preview = new ImageView(this);
-        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackground(round(0xff080c10, 10, 0));
-        preview.setContentDescription("后置相机灰度取景");
-        LinearLayout.LayoutParams lens = new LinearLayout.LayoutParams(-1, dp(194));
-        lens.topMargin = dp(12);
-        cameraPanel.addView(preview, lens);
-        camStatus = label("", 13, GREEN, false);
-        add(cameraPanel, camStatus, 10);
-        cameraButton = action("");
-        add(cameraPanel, cameraButton, 12);
-        cameraButton.setOnClickListener(v -> cameraClick());
+        cameraPanel = new CameraPanel(this, page, this::cameraClick);
 
-        LinearLayout settings = row();
-        performanceTitle = label("本机读数", 19, FG, true);
-        settings.addView(performanceTitle, flex());
-        overlay = new Switch(this);
-        overlay.setText("切出显示浮窗  ");
-        overlay.setTextColor(FG);
-        overlay.setMinHeight(dp(48));
-        overlay.setOnClickListener(v -> toggleOverlay());
-        settings.addView(overlay);
-        add(page, settings, 14);
+        performanceTitle = label("实时监测", 19, FG, true);
+        add(page, performanceTitle, 19);
         performanceStatus = label("", 13, MUTED, false);
-        add(page, performanceStatus, 0);
-        addReadouts(0, 4);
+        add(page, performanceStatus, 4);
+        metrics = new MetricGrid(this, prefs, this::selectionChanged);
+        metrics.addRows(page, true);
+
+        TextView setup = action("");
+        style(setup, TINT, GREEN);
+        add(page, setup, 9);
+        overlay = new OverlayControls(this, page, prefs);
 
         LinearLayout options = row();
         intervalButton = action("");
@@ -156,49 +133,10 @@ public final class MainActivity extends Activity {
         add(page, options, 10);
         add(page, label("读数间隔控制本页和浮窗。屏幕 Hz 仅请求本页刷新率，切走即释放，实际值由系统决定。", 12, MUTED, false), 8);
 
-        LinearLayout sampler = panel();
-        add(page, sampler, 12);
-        LinearLayout control = row();
-        control.addView(label("跨应用帧率与占用", 16, FG, true), flex());
-        localSampler = new Switch(this);
-        localSampler.setMinHeight(dp(44));
-        localSampler.setText("允许  ");
-        localSampler.setTextColor(FG);
-        localSampler.setChecked(prefs.getBoolean(AgentService.LOCAL_ENABLED, true));
-        localSampler.setOnClickListener(v -> {
-            boolean allow = localSampler.isChecked();
-            if (!allow) self.cancelPairing();
-            prefs.edit().putBoolean(AgentService.LOCAL_ENABLED, allow).apply();
-            AgentService active = AgentService.current;
-            if (active != null) active.refreshOverlay();
-            else if (allow) startForegroundService(new Intent(this, AgentService.class));
-            refreshDisplay();
-        });
-        control.addView(localSampler);
-        add(sampler, control, 0);
-        samplerStatus = label("", 13, GREEN, false);
-        add(sampler, samplerStatus, 4);
-        pauseSampler = action("");
-        style(pauseSampler, DARK, GREEN);
-        pauseSampler.setOnClickListener(v -> {
-            AgentService active = AgentService.current;
-            if (active != null) active.togglePause();
-            refreshDisplay();
-        });
-        add(sampler, pauseSampler, 8);
-        self = new SelfPanel(this, sampler);
-        TextView motion = action("打开 30 / 60 FPS 动画自测");
-        style(motion, TINT, GREEN);
-        motion.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent().setClassName(this, "io.pulselab.agent.MotionActivity"));
-            } catch (RuntimeException unavailable) {
-                message("未找到自测页面，请更新配套 APK");
-            }
-        });
-        add(sampler, motion, 10);
+        sampler = new SamplerPanel(this, page, scroll, prefs, setup, this::refreshDisplay);
+        self = sampler.pairing;
 
-        powerPanel = panel();
+        LinearLayout powerPanel = panel();
         add(page, powerPanel, 16);
         LinearLayout title = row();
         title.addView(label("电池侧放电功率", 15, FG, true), flex());
@@ -212,71 +150,31 @@ public final class MainActivity extends Activity {
         add(powerPanel, explanation, 8);
 
         add(page, label("更多读数", 19, FG, true), 16);
-        add(page, label("点选任一读数卡片即可添加到悬浮窗，再点可移除。按住浮窗可拖动。", 13, MUTED, false), 5);
-        addReadouts(4, cells.length);
+        metrics.addRows(page, false);
         add(page, label("“—” 表示尚未采到有效数据。满充容量仅从可读的电量计节点获取。电流负值表示放电，合加速度含重力。", 12, MUTED, false), 16);
         add(page, label("含 spake2-android 2.2.1 © 2021 Muntashir Al-Islam，LGPLv3。许可、源码和重新链接说明见发行包 licenses/android/NOTICE.md。", 11, MUTED, false), 12);
     }
 
-    private void addReadouts(int first, int end) {
-        for (int i = first; i < end; i += 2) {
-            LinearLayout pair = row();
-            rows[i / 2] = pair;
-            pair.setBaselineAligned(false);
-            for (int j = i; j < i + 2 && j < end; j++) {
-                final int index = j;
-                final Readout reading = Readout.ALL[j];
-                LinearLayout cell = column();
-                cell.setPadding(dp(13), dp(11), dp(13), dp(11));
-                headings[j] = label("", 13, MUTED, false);
-                cells[j] = label("—", 18, FG, true);
-                add(cell, headings[j], 0);
-                add(cell, cells[j], 3);
-                cell.setOnClickListener(v -> {
-                    prefs.edit().putBoolean(reading.key, !reading.selected(prefs)).apply();
-                    styleTile(index);
-                    if (!hasSelected()) {
-                        prefs.edit().putBoolean("show", false).apply();
-                        overlay.setChecked(false);
-                    }
-                    refreshOverlay();
-                });
-                tiles[j] = cell;
-                styleTile(j);
-            }
-            add(page, pair, 9);
+    private void selectionChanged() {
+        if (!Readout.hasSelected(prefs)) {
+            setOverlay(false);
+            return;
         }
+        refreshOverlay();
     }
 
-    // Change the order only when the source changes. Reuse the same cards,
-    // preferences and listeners for the short list and the complete grid.
-    private void pinReadouts(boolean advanced) {
-        int mode = advanced ? 1 : 0;
-        if (cardMode == mode) return;
-        cardMode = mode;
-        performanceTitle.setText(advanced ? "实时性能" : "本机读数");
-        String[] priority = advanced ? new String[]{"fps","cpu","gpu","refresh_hz"} :
-            new String[]{"cpu_mhz","refresh_hz","battery_c","power_w","battery_pct"};
-        boolean[] pinned = new boolean[tiles.length];
-        int position = 0;
-        for (LinearLayout line : rows) line.removeAllViews();
-        for (String key : priority) {
-            if (position >= 4) break;
-            for (int i = 0; i < tiles.length; i++) {
-                if (Readout.ALL[i].key.equals(key)) {
-                    place(i, position++);
-                    pinned[i] = true;
-                    break;
-                }
-            }
-        }
-        for (int i = 0; i < tiles.length; i++) if (!pinned[i]) place(i, position++);
+    void beginMonitoring() {
+        if (startMonitor()) requestNotifications();
     }
 
-    private void place(int index, int position) {
-        LinearLayout.LayoutParams slot = flex();
-        if (position % 2 != 0) slot.leftMargin = dp(9);
-        rows[position / 2].addView(tiles[index], slot);
+    private boolean startMonitor() {
+        try {
+            startForegroundService(new Intent(this, AgentService.class));
+            return true;
+        } catch (RuntimeException unavailable) {
+            message("未能启动后台监测，请允许后台运行后重试");
+            return false;
+        }
     }
 
     private String intervalName(int ms) {
@@ -308,31 +206,18 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("取消", null).show();
     }
 
-    private void styleTile(int index) {
-        Readout metric = Readout.ALL[index];
-        boolean selected = metric.selected(prefs);
-        headings[index].setText((selected ? "✓  " : "") + metric.name);
-        headings[index].setTextColor(selected ? GREEN : MUTED);
-        tiles[index].setBackground(ripple(round(selected ? TINT : CARD, 12, selected ? 0xff286c60 : 0)));
-        tiles[index].setSelected(selected);
-    }
-    private boolean hasSelected() {
-        for (Readout reading : Readout.ALL) if (reading.selected(prefs)) return true;
-        return false;
-    }
     private void requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS))
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
     }
-    private void toggleOverlay() {
-        boolean wanted = overlay.isChecked();
-        if (wanted && !hasSelected()) {
-            overlay.setChecked(false);
+    void toggleOverlay(boolean wanted) {
+        if (wanted && !Readout.hasSelected(prefs)) {
+            overlay.checked(false);
             message("请先选择至少一项指标");
             return;
         }
         if (wanted && !Settings.canDrawOverlays(this)) {
-            overlay.setChecked(false);
+            overlay.checked(false);
             awaitingOverlay = true;
             overlayStopVersion = AgentService.stopVersion(this);
             try {
@@ -346,9 +231,9 @@ public final class MainActivity extends Activity {
         setOverlay(wanted);
     }
     private void setOverlay(boolean enabled) {
-        prefs.edit().putBoolean("show", enabled).apply();
-        overlay.setChecked(enabled);
-        if (enabled && AgentService.current == null) startForegroundService(new Intent(this, AgentService.class));
+        if (enabled && AgentService.current == null && !startMonitor()) enabled = false;
+        prefs.edit().putBoolean(OverlayPolicy.SHOW, enabled).apply();
+        overlay.checked(enabled);
         refreshOverlay();
     }
     private void refreshOverlay() {
@@ -390,6 +275,12 @@ public final class MainActivity extends Activity {
         pendingPair = null;
         granted = false;
     }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("awaitingOverlay", awaitingOverlay);
+        out.putLong("overlayStopVersion", overlayStopVersion);
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         scroll.scrollTo(0, 0);
@@ -411,7 +302,11 @@ public final class MainActivity extends Activity {
         updateOptions();
         if (awaitingOverlay) {
             awaitingOverlay = false;
-            if (overlayStopVersion == AgentService.stopVersion(this)) setOverlay(Settings.canDrawOverlays(this));
+            if (overlayStopVersion == AgentService.stopVersion(this)) {
+                boolean permitted = Settings.canDrawOverlays(this);
+                setOverlay(permitted);
+                if (!permitted) message("浮窗权限未开启，仍可在监测页查看读数");
+            }
         }
         self.onResume();
         applyConsent();
@@ -426,11 +321,11 @@ public final class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         AgentService service = AgentService.current;
         if (service != null) {
+            service.unsubscribe(onReadoutChanged);
             service.releaseCamera();
             service.refreshOverlay();
         }
-        preview.setImageDrawable(null);
-        drawn = null;
+        cameraPanel.clear();
         super.onPause();
     }
 
@@ -456,41 +351,27 @@ public final class MainActivity extends Activity {
                 elapsed = 0;
             }
             OpticalCamera camera = cameraMode ? service.camera : null;
-            if (camera != null && !camera.closed) showPreview(camera);
-            else if (drawn != null) {
-                preview.setImageDrawable(null);
-                drawn = null;
-            }
+            if (camera != null && !camera.closed) cameraPanel.draw(camera);
+            else cameraPanel.clear();
             ui.postDelayed(this, Math.max(1, Math.min(interval - elapsed, cameraMode ? 100 : interval)));
         }
     };
-
-    private void showPreview(OpticalCamera camera) {
-        Frames.Frame frame = camera.frames.latest();
-        if (frame == null || frame == drawn) return;
-        drawn = frame;
-        for (int i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (frame.data[i] & 255) * 0x010101;
-        Bitmap raw = Bitmap.createBitmap(pixels, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
-        Matrix transform = new Matrix();
-        int rotation = camera.rotation - 90 * getWindowManager().getDefaultDisplay().getRotation();
-        transform.postRotate(rotation);
-        preview.setImageBitmap(Bitmap.createBitmap(raw, 0, 0, Frames.WIDTH, Frames.HEIGHT, transform, true));
-    }
 
     private void refreshDisplay() {
         if (!resumed) return;
         lastUpdate = android.os.SystemClock.elapsedRealtime();
         AgentService service = AgentService.current;
         boolean monitoring = service != null;
+        if (monitoring) service.subscribe(onReadoutChanged);
         direct.sync(monitoring);
         JSONObject data = monitoring ? service.snapshot() : direct.snapshot();
-        boolean floating = monitoring && prefs.getBoolean("show", false) && Settings.canDrawOverlays(this);
-        // Setting an unchanged Switch on some ROMs animates its thumb on every poll.
-        if (overlay.isChecked() != floating) overlay.setChecked(floating);
+        boolean floating = monitoring && prefs.getBoolean(OverlayPolicy.SHOW, false) && Settings.canDrawOverlays(this);
+        boolean cameraMode = monitoring && service.isCameraMode();
+        overlay.update(floating, cameraMode, Readout.FPS.formatted(data));
         renderText(state, monitoring ? service.connection() : "前台监测");
         renderText(connection, monitoring && (service.isOnline() || service.isCameraMode()) ? service.details() :
-                monitoring ? (service.localRunning() ? "手机独立采集 · 切出后可在浮窗查看" :
-                "后台监测中 · 切出后继续采样") : "正在读取本机传感器 · 离开本页自动停止");
+                monitoring ? (floating ? "切出后可在浮窗查看实时读数" : "后台监测中 · 浮窗已隐藏") :
+                "正在读取本机传感器 · 离开本页自动停止");
         String actionTitle = monitoring ? "停止后台监测并断开" : "开启后台监测";
         if (!actionTitle.contentEquals(monitorButton.getText())) {
             monitorButton.setText(actionTitle);
@@ -498,28 +379,19 @@ public final class MainActivity extends Activity {
         }
         notifyButton.setVisibility(monitoring && Build.VERSION.SDK_INT >= 33 &&
             !granted(Manifest.permission.POST_NOTIFICATIONS) ? View.VISIBLE : View.GONE);
-        boolean cameraMode = monitoring && service.isCameraMode();
         long age = data.optLong("preview_age_ms", -1);
         String source = data.optString("preview_source", "none");
         boolean received = !"none".equals(source) && age >= 0 && age < 7000;
-        boolean advanced = received && (!data.isNull("fps") || !data.isNull("cpu") || !data.isNull("gpu"));
-        pinReadouts(advanced);
+        boolean advanced = !cameraMode && (received || data.optBoolean("local_connected") || data.optBoolean("desktop_held"));
+        renderText(performanceTitle, received ? "实时性能" : "实时监测");
         boolean allow = prefs.getBoolean(AgentService.LOCAL_ENABLED, true);
-        if (localSampler.isChecked() != allow) localSampler.setChecked(allow);
         boolean paused = monitoring && service.localPaused();
-        pauseSampler.setVisibility(allow && monitoring && (paused || service.localRunning())
-                && !cameraMode && !service.desktopHeld() ? View.VISIBLE : View.GONE);
-        renderText(pauseSampler, paused ? "继续采集跨应用性能" : "暂停跨应用采集 · 保留连接");
-        String sampler = !allow ? "本地采集已停用" : paused ? "仅显示本机读数，恢复时优先复用连接" :
-                !monitoring ? (SelfActivation.paired(this) ? "已配对 · 开启后台监测后可连接" :
-                "读取其他应用的呈现帧率需要系统调试授权") : data.optString("local_message", "等待本机通道");
-        String pkg = data.optString("local_package", "");
-        if (allow && !pkg.isEmpty()) sampler += "  ·  " + pkg;
-        renderText(samplerStatus, sampler);
-        samplerStatus.setTextColor(data.optBoolean("local_connected") ? GREEN : MUTED);
-        self.refresh(cameraMode);
+        sampler.update(service, data, cameraMode);
+        String frameStatus = Readout.frameState(data, paused, allow);
+        metrics.update(data, advanced, paused, frameStatus);
         String status;
         if (cameraMode) status = "当前为监视相机，测试机数据请在电脑端查看";
+        else if (paused && !service.desktopHeld()) status = "跨应用采集已暂停";
         else if (!received) {
             Double rate = direct.pageRate();
             status = age >= 7000 ? "性能读数已过期，请检查采集和连接" :
@@ -527,28 +399,17 @@ public final class MainActivity extends Activity {
                     String.format(Locale.ROOT, "本页绘制  %.1f 次/秒  ·  仅 PulseLab 窗口", rate);
         }
         else {
-            String fields = data.isNull("fps") ? "等待可用的呈现帧" :
-                    data.isNull("gpu") ? "此轮未获取 GPU" : "前台画面";
+            String app = data.optString("preview_package", "");
+            String fields = data.isNull("fps") ? frameStatus :
+                    getPackageName().equals(app) ? "当前为 PulseLab" : "前台画面";
             String provider = "local".equals(source) ? "本地采集" : "电脑回传";
             if (!data.optString("preview_extra", "").isEmpty()) provider += " + 补充";
             status = String.format(Locale.ROOT, "%s  ·  %.1f 秒前  ·  %s", provider, age / 1000.0, fields);
         }
         renderText(performanceStatus, status);
-        performanceStatus.setTextColor(received ? GREEN : MUTED);
-        cameraPanel.setVisibility(cameraMode ? View.VISIBLE : View.GONE);
+        performanceStatus.setTextColor(!data.isNull("fps") ? GREEN : MUTED);
         scroll.setKeepScreenOn(cameraMode);
-        if (cameraMode) {
-            OpticalCamera camera = service.camera;
-            boolean authorized = service.isAuthorized();
-            if (camera == null) {
-                camStatus.setText(authorized ? "已暂停 · 电脑可重新开启" : "等待本机授权");
-            } else {
-                camStatus.setText(camera.closed ? camera.state : String.format(Locale.ROOT, "%s   ·   %.1f 帧/秒", camera.state, camera.frames.rate()));
-            }
-            boolean failed = camera != null && camera.closed;
-            cameraButton.setText(failed ? "重新开启相机" : authorized ? "停止并撤销本次授权" : "允许本次拍摄");
-            style(cameraButton, authorized && !failed ? 0xff392d26 : GREEN, authorized && !failed ? WARN : DARK);
-        }
+        cameraPanel.update(service, cameraMode);
         double value = data.optDouble("power_w", Double.NaN);
         watts.setText(Double.isFinite(value) ? String.format(Locale.ROOT, "%.2f  W", value) : "—  W");
         trace.update(monitoring ? service.powerHistory : direct.history());
@@ -556,30 +417,6 @@ public final class MainActivity extends Activity {
         renderText(explanation, plugged ? "已接外部电源，无法据此计算整机放电功率" :
             Double.isFinite(value) ? "由电池瞬时电流与端电压估算" : "需要可读的放电电流与电池电压");
         explanation.setTextColor(plugged ? WARN : MUTED);
-        for (int i = 0; i < cells.length; ++i) {
-            Readout readout = Readout.ALL[i];
-            String key = readout.key;
-            String text = readout.formatted(data) + " " + readout.unit;
-            if (data.isNull(key)) {
-                if ("refresh_hz".equals(key)) {
-                    try {
-                        float hz = getWindowManager().getDefaultDisplay().getRefreshRate();
-                        if (Float.isFinite(hz) && hz > 0)
-                            text = String.format(Locale.ROOT, "%.1f Hz", hz);
-                    } catch (RuntimeException unavailable) {}
-                } else if (!advanced && ("fps".equals(key) || "gpu".equals(key) || "cpu".equals(key)
-                        || "ft".equals(key) || "low".equals(key) || "appcpu".equals(key) || "pss".equals(key))) {
-                    boolean bound = data.optBoolean("local_connected") || SelfActivation.paired(this);
-                    text = paused ? "已暂停" : bound ? (monitoring ? "暂未采到" : "后台已停") :
-                            "cpu".equals(key) || "gpu".equals(key) ? "暂不可读" : "需调试授权";
-                } else if ("power_w".equals(key) && plugged) {
-                    text = "外接供电";
-                } else if ("cpu_mhz".equals(key)) {
-                    text = "暂不可读";
-                }
-            }
-            if (!text.contentEquals(cells[i].getText())) cells[i].setText(text);
-        }
     }
 
     @Override public void dump(String prefix, java.io.FileDescriptor fd, java.io.PrintWriter out, String[] args) {
@@ -609,7 +446,7 @@ public final class MainActivity extends Activity {
         cell.setGravity(Gravity.CENTER_VERTICAL);
         return cell;
     }
-    private LinearLayout panel() {
+    LinearLayout panel() {
         LinearLayout cell = column();
         cell.setPadding(dp(16), dp(15), dp(16), dp(15));
         cell.setBackground(round(CARD, 16, 0xff202d3b));
@@ -628,7 +465,7 @@ public final class MainActivity extends Activity {
         if (border != 0) drawable.setStroke(dp(1), border);
         return drawable;
     }
-    private RippleDrawable ripple(GradientDrawable base) {
+    RippleDrawable ripple(GradientDrawable base) {
         return new RippleDrawable(ColorStateList.valueOf(0x33ffffff), base, null);
     }
     TextView label(String text, int size, int color, boolean bold) {

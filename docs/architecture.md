@@ -31,6 +31,14 @@ flowchart LR
 | 编辑、数据交换与展示 | [timeline.py](../pulselab/timeline.py)、[projects.py](../pulselab/projects.py)、[studio.js](../web/studio.js) | [时间轴重放](../tests/test_projects_timeline.py) · [工程往返](../tests/test_project_review.py) |
 | iOS 实验适配 | [ios.py](../pulselab/ios.py)、[独立进程](../tools/ios_worker.py) | [采样](../tests/test_ios.py) · [模拟设备](../tests/test_ios_worker.py) |
 
+## 0.12 的数据路径
+
+1. [采样调度](../pulselab/lab.py)按设备建立会话。Android 的 [metrics](../pulselab/metrics.py) 合并一次 ADB 查询，[surface](../pulselab/surface.py) 识别当前 Activity、候选图层、时间基线和环形记录。切换图层会重建基线。自动截图每会话最多一个在途任务，保存实际截图时间和不确定度，停止时等待收尾。
+2. [sampling](../pulselab/sampling.py) 对齐帧数、采样窗口和放电端点。[analysis](../pulselab/analysis.py) 汇总可用值，[insights](../pulselab/insights.py) 处理选区，[calibration](../pulselab/calibration.py) 单独计算参考仪表误差。缺测、静止与外接供电分别处理。详见[采集说明](采集说明.md)。
+3. [store](../pulselab/store.py) 保存本地 SQLite 会话，旧库原位补充字段。[demos](../pulselab/demos.py) 只在用户主动请求时创建演示数据。[records](../pulselab/records.py) 统一复盘、校准和批处理。删除在单个事务内校验全批编号、完成状态与来源。批量导出固定一次数据库读快照，报告使用当前编辑结果，完整工程包含原始样本。
+4. [测试记录](../web/records.js) 管理筛选、排序、翻页、跨页勾选和确认弹窗。[图表](../web/charts.js)、[续航](../web/forecast.js)、[仪表对照](../web/calibration.js) 与工作台外壳分开。浏览器和 [CLI](../cli.py) 共用路由，直接 ADB [基准](../pulselab/benchmark.py) 和 [Perfetto](../pulselab/trace.py) 独立运行。
+5. [移动端](../android/README.md) 由 AgentService 管理服务生命周期，LocalCollector 读取本机数据，LiveReadings 决定有效读数，OverlayPolicy、OverlayControls、Overlay 和 MonitorNotice 分别负责显示策略、设置、窗口和通知。iOS 工作进程仍为独立可选环境，整屏口径与 Android 应用图层分开。
+
 ## 用十分钟新增一条计算指标
 
 1. 执行 `python -m examples.frame_budget`。样例以有效的前台 FPS 计算平均帧间隔相对 60 FPS 帧预算的偏差。30 FPS 时约为 +16.667 ms，后台和缺测点为空。这个值不能用来还原逐帧延迟。
@@ -54,6 +62,17 @@ node tools/quality_review.cjs
 ~~~
 
 [持续集成](../.github/workflows/ci.yml) 还会构建并离线检查 Windows EXE。源码检出默认缺少 APK，相关测试会跳过。需要 Android 完整验收时，按[离线重建](安卓离线重建.md)生成 APK，再把 `PULSELAB_SELF_APK` 设为目标文件的绝对路径后复跑。真机验收请单独记录系统版本、应用状态、外接供电、采样周期、缺失指标和对照方法。
+
+## 生成便携包
+
+在已检出的发布提交中完成上面的回归和两端构建，核对版本、APK 签名、Windows 架构以及第三方声明。运行下列命令。归档器从 dist 取两个固定名称的 EXE 和一个 APK，仅随附跟踪中的说明文件、许可材料与两个可选 iOS 脚本。产物写入 dist/release。发布时同时提供同一标签的完整源代码和依赖，供替换库和重新构建。
+
+~~~powershell
+python -B tools/check_source.py
+python -B tools/check_desktop.py
+python -B tools/check_cli.py
+python -B tools/package_release.py
+~~~
 
 ## 版本与兼容性
 

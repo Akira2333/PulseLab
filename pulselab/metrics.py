@@ -1,29 +1,14 @@
 """Batched non-root Android sampling. One sampler per device and session."""
 
-import math
 import re
 import shlex
-import statistics
 import time
 
 from .adb import AdbError, check_package, check_serial
+from .surface import Frames, LayerTracker, focus_window, parse_focus, select_layer
 
 
 _FOCUS = "dumpsys -t 1 window | grep -E 'mCurrentFocus=|mFocusedApp='"
-
-
-def parse_focus(text):
-    for label in ("mCurrentFocus=", "mFocusedApp="):
-        for line in text.splitlines():
-            if label in line:
-                match = re.search(r"\s([A-Za-z][A-Za-z0-9_.]*)/", line)
-                if not match:
-                    return None  # e.g., status bar or lockscreen
-                try:
-                    return check_package(match[1])
-                except ValueError:
-                    return None
-    return None
 
 
 def read_foreground(adb, serial):
@@ -79,7 +64,7 @@ mark focus
 _PREVIEW = (_SYSTEM.split("mark ram")[0] + "mark hw\n" +
             _SYSTEM[_SYSTEM.index("for d in /sys/class/devfreq/"):])
 
-def build_script(package, layer, list_layers, learn, read_pss=True, preview=False):
+def build_script(package, layer, list_layers, learn, read_pss=True, preview=False, alternate=None):
     script = _PREVIEW if preview else _SYSTEM
     if package:
         script += "pkg=" + check_package(package) + "\n" + r"""
@@ -97,7 +82,10 @@ fi
         script += "mark layers\ndumpsys -t 1 SurfaceFlinger --list\n"
     if layer:
         # Layer names are untrusted device output, not shell syntax.
+        script += "mark sfclock\nread -r uptime_s idle_s < /proc/uptime && printf '%s\\n' \"$uptime_s\"\n"
         script += "mark sf\ndumpsys -t 1 SurfaceFlinger --latency " + shlex.quote(layer) + "\n"
+        if alternate:
+            script += "mark alternate\ndumpsys -t 1 SurfaceFlinger --latency " + shlex.quote(alternate) + "\n"
     if package and read_pss:
         # Slow accounting queries come after frame and CPU counters.
         script += r"""
@@ -323,109 +311,15 @@ class Counters:
         return data
 
 
-def select_layer(layers, package, exclude=()):
-    if not package:
-        return None
-    match = re.compile(r"(?<![\w.])" + re.escape(package) + r"(?![\w.])")
-    candidates = []
-    for line in layers.splitlines():
-        name = line.strip()
-        # Android 17's list decorates the exact layer name with graph metadata.
-        # --latency still needs the undecorated name INCLUDING the unique #id.
-        wrapped = re.fullmatch(r"RequestedLayerState\{(.+#\d+)(?:\s+[^}]*)?\}", name)
-        if wrapped:
-            name = wrapped[1]
-        if name in exclude or len(name) > 512 or not name.isprintable() or not match.search(name):
-            continue
-        if re.search(r"ActivityRecord|InputSink|Splash Screen|Snapshot|Background for|Dim Layer",
-                     name, re.I):
-            continue
-        score = (4 * ("SurfaceView" in name) + 2 * ("BLAST" in name)
-                 + 3 * name.startswith("VRI-") + ("/" in name) - 6 * ("Container" in name))
-        candidates.append((score, len(candidates), name))
-    return max(candidates)[2] if candidates else None
-
-
-class Frames:
-    """Consume only fresh SF actual-present timestamps. Never reset a device's counters."""
-
-    def __init__(self):
-        self.last = None
-
-    def sample(self, text):
-        values = dict(fps=None, refresh_hz=None, sf_refresh_hz=None, frame_ms=None,
-                      frame_p95_ms=None, frame_p99_ms=None,
-                      frame_max_ms=None, jank=None, big_jank=None, sf_suspect=False,
-                      sf_note="无有效呈现时间戳", sf_frames=None, frame_intervals_ms=None)
-        lines = text.strip().splitlines()
-        if not lines or not lines[0].strip().isdigit():
-            self.last = None
-            return values
-        period = int(lines[0])
-        if 1000000 <= period <= 1000000000:
-            values["sf_refresh_hz"] = values["refresh_hz"] = round(1e9 / period, 2)
-        stamps = []
-        for line in lines[1:]:
-            fields = line.split()
-            if len(fields) == 3 and fields[1].isdigit() and 0 < int(fields[1]) < 2**63 - 1:
-                stamps.append(int(fields[1]))
-        prev = self.last
-        self.last = max(stamps, default=None)
-        if self.last is None:
-            return values
-        if prev is None or self.last < prev:
-            values["sf_note"] = "呈现时间基线已建立" if prev is None else "时间轴回退，重建基线"
-            values["sf_suspect"] = prev is not None
-            return values
-        fresh = [x for x in stamps if x > prev]
-        if not fresh:
-            values.update(fps=0.0, sf_frames=0, sf_note="没有新呈现记录", frame_intervals_ms=[])
-            return values
-        issues = []
-        if any(a >= b for a, b in zip(fresh, fresh[1:])):
-            issues.append("相同或逆序的呈现时间")
-        times = sorted(set(fresh))
-        values["sf_frames"] = len(times)
-        overflow = prev not in stamps
-        if not overflow:
-            times.insert(0, prev)
-        if len(times) < 2:
-            values["sf_note"] = "呈现记录不连续"
-            return values
-        intervals = [(b - a) / 1e6 for a, b in zip(times, times[1:])]
-        mean = statistics.mean(intervals)
-        fps = 1000 / mean
-        hz = values["refresh_hz"]
-        if hz and len(intervals) >= 12 and fps > hz * 1.15:
-            issues.append("呈现率高于报告刷新率 15%")
-        values["sf_suspect"] = bool(issues)
-        if overflow:
-            issues.append("环形记录缺失，仅统计可见区间")
-        threshold = max(33.33, 2 * statistics.median(intervals))
-        ordered = sorted(intervals)
-        values.update(fps=round(fps, 2), frame_ms=round(mean, 3),
-                      frame_intervals_ms=[round(v, 6) for v in intervals],
-                      frame_p95_ms=round(ordered[math.ceil(len(intervals) * 0.95) - 1], 3),
-                      frame_p99_ms=round(ordered[math.ceil(len(intervals) * 0.99) - 1], 3),
-                      frame_max_ms=round(ordered[-1], 3),
-                      jank=sum(t > threshold for t in intervals),
-                      big_jank=sum(t > max(100, 2 * threshold) for t in intervals),
-                      sf_note="，".join(issues))
-        return values
-
-
 class Sampler:
     def __init__(self, adb, serial, package):
         self.adb = adb
         self.serial = check_serial(serial)
         self.package = check_package(package) if package else ""
         self.target = self.package
-        self.layer = None
-        self.frames = Frames()
+        self.surface = LayerTracker()
         self.counters = Counters()
         self.learned = None
-        self.next_scan = 0
-        self.excluded = set()
         self.pss_interval = 5
         self._pss = None
 
@@ -453,51 +347,35 @@ class Sampler:
 
     def sample(self, preview=False):
         start = time.monotonic()
-        scan = not self.layer or start >= self.next_scan
+        scan = self.surface.scan_due(start)
         read_pss = not self._pss or self.pss_interval <= 1 or start - self._pss[1] >= self.pss_interval
-        script = build_script(self.target, self.layer, scan, not preview and self.learned is None, read_pss and not preview, preview)
+        script = build_script(self.target, self.surface.layer, scan, not preview and self.learned is None,
+                              read_pss and not preview, preview, self.surface.candidate)
         parts = split_output(self.adb.shell(self.serial, script, timeout=8))
         # Initial capacity lookup and occasional PSS reads can dominate round trip
         # time. Use the phone's uptime at counter acquisition, not the midpoint.
         stamp = parts.get("clock", "").strip()
         now = float(stamp) if re.fullmatch(r"\d{1,12}(?:\.\d+)?", stamp) else start
-        focus = parse_focus(parts.get("focus", ""))
+        focus, component = focus_window(parts.get("focus", ""))
         active = bool(focus and (not self.package or self.package == focus))
         target = self.package or focus
         if self.target != target or not active:
             for key in ("pss", "proc", "status", "gfx", "sf"):
                 parts.pop(key, None)
-            self.layer = None
-            self.frames = Frames()
+            self.surface = LayerTracker()
             self.target = target
-            self.excluded.clear()
-        if scan and active:
-            layers = parts.get("layers", "")
-            layer = select_layer(layers, target, self.excluded)
-            if not layer and self.excluded:
-                self.excluded.clear()
-                layer = select_layer(layers, target)
-            if layer != self.layer:
-                self.frames = Frames()
-                parts.pop("sf", None)
-            self.layer = layer
-            self.next_scan = start + 5
+        elif self.surface.component and component and self.surface.component != component:
+            self.surface = LayerTracker()
+            parts.pop("sf", None)
         self.learned = parts.get("learned", self.learned or "")
         hw = parts.get("hw", "")
-        result = dict(foreground=focus, is_foreground=active, sf_layer=self.layer)
+        result = dict(foreground=focus, is_foreground=active)
         result["app_threads"] = _number(parts.get("status", ""), r"^Threads:\s*(\d+)")
         result.update(parse_battery(parts.get("battery", ""), hw, self.learned))
         result.update(parse_hardware(hw))
         result.update(self._memory(parts, start, read_pss))
         result.update(self.counters.sample(parts, now))
-        result.update(self.frames.sample(parts.get("sf", "")))
+        result.update(self.surface.sample(parts, target if active else None, component, start))
         if not active:
             result["sf_note"] = "目标不在前台" if focus else "无法确认前台应用"
-        elif not self.layer:
-            result["sf_note"] = "未找到目标图层"
-        elif "sf" not in parts:
-            result["sf_note"] = "已选择目标图层"
-        elif self.frames.last is None:
-            self.excluded.add(self.layer)
-            self.next_scan = 0
         return result

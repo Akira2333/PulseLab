@@ -252,6 +252,8 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(self.api.finished.is_set())
 
     def test_demo_forecast_and_script_storage(self):
+        self.assertEqual(self.call("state")["runs"], [])
+        self.call("examples")
         runs = self.call("state")["runs"]
         self.assertTrue(runs and all(r["demo"] for r in runs))
         same = [r for r in runs if r["unit"] == runs[0]["unit"]]

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pulselab import extensions, projects
+from pulselab import design, extensions, projects
 from pulselab.lab import Lab
 from pulselab.store import Store
 from tools.session_report import read_session
@@ -50,6 +50,7 @@ class ProjectTests(unittest.TestCase):
         home = Path(temp.name)
         self.lab = Lab(home, home, discover=False)
         self.store = self.lab.store
+        self.store.examples()
         self.id = self.store.runs()[0]["id"]
 
     def api(self, op, **kwargs):
@@ -188,7 +189,7 @@ class ProjectTests(unittest.TestCase):
                     dict(game={"text":"x"}), dict(chip="data:text/html,123")):
             with self.assertRaises(ValueError):
                 self.edit("design",design=bad)
-        with patch.object(projects,"MAX_DESIGN",32), self.assertRaises(ValueError):
+        with patch.object(design,"MAX_DESIGN",32), self.assertRaises(ValueError):
             self.edit("design",design=DESIGN)
         self.assertEqual(self.api("project")["revision"],0)
 

@@ -16,6 +16,7 @@ class DesignPresets(unittest.TestCase):
             self.assertIsNone(preset(src, {}))
             self.assertEqual(preset(src, {"values":config}), config)
             self.assertEqual(preset(Store(db), {}), config)
+            src.examples()
             payload = export_project(src, src.runs()[0]["id"])
             self.assertNotIn("本机预设".encode(), payload)
             import_project(dest,payload)

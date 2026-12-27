@@ -7,7 +7,7 @@ window.QualityDesk=(()=>{
  const pair=()=>ids.map(id=>items.find(x=>x.id===id)).filter(Boolean);
  const msg=s=>{$('qMessage').hidden=!s;$('qMessage').textContent=s};
  function runOptions(){
-  const available=state.runs.filter(x=>!x.open);
+  const available=workspaceRuns().filter(x=>!x.open);
   if(anchorRun&&!available.some(v=>v.id===anchorRun))anchorRun=0;
   choice($('qRun'),option(0,'独立画面库 · 不关联测试')+available.map(v=>option(v.id,label(v))).join(''),anchorRun)
  }
@@ -33,6 +33,11 @@ window.QualityDesk=(()=>{
   return createImageBitmap(new Blob([bytes],{type:'image/png'}))
  }
  const rowTitle=r=>r.name+(r.scene?' · '+r.scene:'')+(r.id>0?'  #'+r.id:'');
+ function captureLabel(image){
+  if(!Number.isFinite(image.stamp))return '';
+  const uncertainty=Number.isFinite(image.uncertainty_s)?' ± '+num(image.uncertainty_s,3):'';
+  return '约 '+num(image.stamp,3)+uncertainty+' 秒'
+ }
  function paint(box=view){
   if(!job||frames.length!==2)return;
   frames.forEach((img,i)=>{
@@ -45,14 +50,19 @@ window.QualityDesk=(()=>{
    if(!box)return;
    const dx=i?(report?.shift.dx||0)/job.width:0,dy=i?(report?.shift.dy||0)/job.height:0;
    const local=E.area(job.boxes[i],box,{x:dx,y:dy});
+   const outline=region=>ctx.strokeRect(x+(region.x+dx)*dw,y+(region.y+dy)*dh,dw*region.w,dh*region.h);
    ctx.strokeStyle=i?'#8fbaff':'#58f6c2';ctx.lineWidth=4;
-   ctx.strokeRect(x+(box.x+dx)*dw,y+(box.y+dy)*dh,dw*box.w,dh*box.h);
+   if(roi&&report&&box===view&&view!==roi){
+    outline(report.roi);
+    ctx.strokeStyle='#ffca88';ctx.setLineDash([10,6])
+   }
+   outline(box);
    const zoom=$(i?'qCropB':'qCropA');zoom.width=740;zoom.height=502;
    const g=zoom.getContext('2d');g.imageSmoothingEnabled=false;
    E.fit(g,img,0,0,740,502,local);
    g.fillStyle='#07111dce';g.fillRect(0,0,55,48);g.fillStyle=ctx.strokeStyle;g.font='bold 28px Consolas';g.fillText(i?'B':'A',18,33)
   });
-  if(box)$('qZoom').textContent='A 区域 '+Math.round(box.w*frames[0].width)+' × '+Math.round(box.h*frames[0].height)+' px · 最近邻放大'
+  if(box)$('qZoom').textContent='A 区域 '+Math.round(box.w*frames[0].width)+' × '+Math.round(box.h*frames[0].height)+' px · 最近邻放大'+(roi&&report&&box===view&&view!==roi?' · 实线为统计选区，虚线为放大区':'')
  }
  function explain(){
   const r=report;
@@ -62,6 +72,12 @@ window.QualityDesk=(()=>{
   $('qRows').innerHTML=r.metrics.map(m=>'<tr>'+[m.label+(m.unit?' '+m.unit:''),num(m.ref,m.digits),num(m.value,m.digits),(m.delta>0?'+':'')+num(m.delta,m.digits)].map(t=>'<td>'+esc(t)+'</td>').join('')+'</tr>').join('');
   $('qGeom').textContent=(roi?'选区':'全图')+' · '+job.width+' × '+job.height+'　偏移 '+r.shift.dx+' / '+r.shift.dy+' px';
   $('qRegions').replaceChildren();
+  if(roi){
+   const restore=document.createElement('button');
+   restore.textContent='统计选区';
+   restore.onclick=()=>{view=roi;paint()};
+   $('qRegions').appendChild(restore)
+  }
   for(const [i,b] of r.regions.entries()){
    const btn=document.createElement('button');btn.textContent='区域 '+(i+1);btn.title=b.label+' · 点击切换放大预览';
    btn.onclick=()=>{view=b;paint()};$('qRegions').appendChild(btn)
@@ -105,7 +121,7 @@ window.QualityDesk=(()=>{
   const opts=items.map(r=>option(r.id,rowTitle(r))).join('');
   $('qPair').innerHTML=['A','B'].map((letter,i)=>{
    const r=rows[i];
-   return '<article><header><b>'+letter+'</b><select aria-label="'+letter+' 画面" data-side="'+i+'">'+(r?'':option(0,'导入下一张图片'))+opts+'</select><button data-info="'+i+'" '+(r&&r.id>0?'':'disabled')+'>编辑</button></header><canvas id="qCanvas'+letter+'"></canvas><div class="qdetail">'+(r?esc([types[r.source],r.w+' × '+r.h,r.scene,r.run?'测试 #'+r.run:'',Number.isFinite(r.stamp)?'约 '+r.stamp+' 秒':''].filter(Boolean).join('　/　')):'等待对比画面')+'</div></article>'
+   return '<article><header><b>'+letter+'</b><select aria-label="'+letter+' 画面" data-side="'+i+'">'+(r?'':option(0,'导入下一张图片'))+opts+'</select><button data-info="'+i+'" '+(r&&r.id>0?'':'disabled')+'>编辑</button></header><canvas id="qCanvas'+letter+'"></canvas><div class="qdetail">'+(r?esc([types[r.source],r.w+' × '+r.h,r.scene,r.run?'测试 #'+r.run:'',captureLabel(r)].filter(Boolean).join('　/　')):'等待对比画面')+'</div></article>'
   }).join('');
   all('#qPair select').forEach((s,i)=>s.value=ids[i]||0);installSelection($('qCanvasA'));
   const local=[];
@@ -120,7 +136,9 @@ window.QualityDesk=(()=>{
   }finally{if(frames!==local)for(const img of local)img.close?.()}
  }
  async function library(prefer=[],keep=false){
-  const token=++request,src=await api('quality-list');
+  const token=++request;
+  const visible=new Set(workspaceRuns().map(run=>run.id));
+  const src=(await api('quality-list')).filter(image=>!image.run||visible.has(image.run));
   if(token!==request)return;
   const byRun=src.filter(x=>x.run===anchorRun&&anchorRun);
   items=anchorRun?[...byRun,...src.filter(x=>x.run!==anchorRun)]:src;

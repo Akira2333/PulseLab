@@ -1,12 +1,9 @@
 """Local-only, append-oriented SQLite session store."""
 import contextlib
 import json
-import math
-import random
 import sqlite3
 import time
 
-from .analysis import battery_power
 from . import projects, quality
 
 
@@ -31,14 +28,14 @@ class Store:
                 CREATE TABLE IF NOT EXISTS marks(id INTEGER PRIMARY KEY,run INTEGER,t REAL,label TEXT);
                 CREATE INDEX IF NOT EXISTS marks_by_run ON marks(run,t);
             """ + projects.SCHEMA + quality.SCHEMA)
-            pending = [x[0] for x in con.execute("SELECT id FROM runs WHERE stats IS NULL")]
-            seed = not con.execute("SELECT 1 FROM settings WHERE name='seeded'").fetchone()
-        for rid in pending:
-            self.finish(rid)
-        if seed:
-            self.examples()
-            with self.open() as con:
-                con.execute("INSERT OR REPLACE INTO settings VALUES('seeded','1')")
+            quality.migrate(con)
+            # Pre-0.12 summaries used different frame accounting. Refresh only derived data.
+            pending = con.execute(
+                "SELECT id FROM runs WHERE stats IS NULL OR instr(stats, ?) = 0",
+                ('"sample_coverage":',),
+            ).fetchall()
+        for row in pending:
+            self.finish(row[0])
 
     @contextlib.contextmanager
     def open(self):
@@ -114,6 +111,20 @@ class Store:
         with self.open() as con:
             con.execute("INSERT INTO samples VALUES(?,?,?)", (rid, seq, encode(p)))
 
+    def capture_result(self, rid, point):
+        fields = {k:point[k] for k in ("quality_stamp_s", "quality_uncertainty_s", "quality_error")
+                  if k in point}
+        if not fields:
+            return
+        key = (rid, point["seq"])
+        with self.open() as con:
+            con.execute("BEGIN IMMEDIATE")
+            row = con.execute("SELECT point FROM samples WHERE run=? AND seq=?", key).fetchone()
+            if row:
+                data = json.loads(row[0])
+                data.update(fields)
+                con.execute("UPDATE samples SET point=? WHERE run=? AND seq=?", (encode(data), *key))
+
     def points(self, rid, after=-1):
         with self.open() as con:
             con.execute("BEGIN")
@@ -173,14 +184,24 @@ class Store:
             return [self.unpack(x) for x in con.execute(self._meta_sql + " ORDER BY r.id DESC")]
 
     def delete(self, rid):
+        self.delete_runs([rid])
+
+    def delete_runs(self, ids, demo=None):
+        from .records import check_ids
+        check_ids(ids)
         with self.open() as con:
-            if not con.execute("DELETE FROM runs WHERE id=? AND stats IS NOT NULL", (rid,)).rowcount:
-                raise ValueError("请先停止采集")
-            con.execute("DELETE FROM samples WHERE run=?", (rid,))
-            con.execute("DELETE FROM config WHERE run=?", (rid,))
-            con.execute("DELETE FROM marks WHERE run=?", (rid,))
-            con.execute("DELETE FROM projects WHERE run=?", (rid,))
-            con.execute("DELETE FROM quality_images WHERE run=?", (rid,))
+            con.execute("BEGIN IMMEDIATE")
+            for rid in ids:
+                row = con.execute("SELECT stats,demo FROM runs WHERE id=?", (rid,)).fetchone()
+                if not row or row["stats"] is None:
+                    raise ValueError("记录不存在或仍在采集中，请刷新后重试")
+                if demo is not None and bool(row["demo"]) != demo:
+                    raise ValueError("演示记录与实测记录须分开删除")
+            keys = [(rid,) for rid in ids]
+            for table in ("samples", "config", "marks", "projects", "quality_images"):
+                con.executemany(f"DELETE FROM {table} WHERE run=?", keys)
+            con.executemany("DELETE FROM runs WHERE id=?", keys)
+        return len(ids)
 
     def save(self, name, actions):
         with self.open() as con:
@@ -191,37 +212,23 @@ class Store:
             return {r[0]:json.loads(r[1]) for r in con.execute("SELECT * FROM scripts")}
 
     def examples(self):
-        for variant, model, name, package in (
-            (2, "Nova X1", "视频播放", "demo.video"),
-            (1, "Orbit S", "高帧游戏", "demo.game"),
-            (0, "Nova X1", "高帧游戏", "demo.game")):
-            rid = self.start(name, model, "demo-"+model, package, 1, True)
-            rng = random.Random(14+variant)
-            with self.open() as con:
-                for i in range(181):
-                    n = rng.uniform
-                    wave = 0.4*math.sin(i/9) + .18*math.cos(i/3) + .18*math.cos(i/1.7)
-                    dip = max(0, 1-min(abs(i-k) for k in [22,57,94,127,153,164])/3)
-                    fps = round([119,107,30][variant] - dip*[20,24,1][variant] +
-                                n(-1.8, .6) * (.1 if variant==2 else 1) - abs(wave)*3, 1)
-                    watts = [4.3,5.1,1.6][variant] + (wave + n(-.23,.23) + dip*.75)*(.4 if variant==2 else 1)
-                    p = dict(t=i, seq=i, fps=fps, frame_ms=round(1000/fps, 2),
-                             frame_p95_ms=round(1060/fps, 2), frame_max_ms=round(1200/fps+dip*35,2),
-                             jank=int(dip>.95), big_jank=0, refresh_hz=120, gfx_fps=round(fps*.99,1),
-                             battery_pct=82-i//150, battery_c=round(34+i*.019+wave*.3,1),
-                             cpu_c=round(48+i*.028+wave*4,1), gpu_c=round(46+i*.023+wave*4,1),
-                             cpu_pct=round([38,49,15][variant]+wave*10+n(-4,4),1),
-                             gpu_pct=round([67,78,23][variant]+wave*10+n(-5,5),1),
-                             cpu_mhz=round(2230+wave*300), gpu_mhz=round(685+wave*120),
-                             app_cpu_pct=round(22+wave*8,1), mem_total_mb=12288,
-                             app_mem_mb=round(2376+wave*35), mem_mb=round(7523+wave*100),
-                             voltage_mv=4050-i//5, capacity_mah=4930, charging=False,
-                             rx_kbs=round(150+wave*90,1), tx_kbs=round(38+wave*15,1),
-                             foreground=package, is_foreground=True, link="演示", alerts=[],
-                             optical_status="演示数据，无外部相机", sf_layer="Demo SurfaceView")
-                    p["current_ma"] = -round(watts*1e6/p["voltage_mv"], 1)
-                    p["power_w"] = battery_power(p)
-                    p["frames_per_j"] = round(p["fps"]/p["power_w"], 2)
-                    p["sf_refresh_hz"] = p["refresh_hz"]
-                    con.execute("INSERT INTO samples VALUES(?,?,?)", (rid,i,encode(p)))
-            self.finish(rid)
+        from .demos import samples
+        with self.open() as con:
+            con.execute("BEGIN IMMEDIATE")
+            ids = [row[0] for row in con.execute("SELECT id FROM runs WHERE demo=1 ORDER BY id DESC")]
+            if ids:
+                return ids
+            for variant, model, name, package in (
+                (2, "Nova X1", "视频播放", "demo.video"),
+                (1, "Orbit S", "高帧游戏", "demo.game"),
+                (0, "Nova X1", "高帧游戏", "demo.game"),
+            ):
+                rid = con.execute("INSERT INTO runs VALUES(NULL,?,?,?,?,?,1,1,NULL)",
+                                  (name,model,"demo-"+model,package,time.time())).lastrowid
+                con.execute("INSERT INTO config VALUES(?,?,?)", (rid,"{}","{}"))
+                con.executemany("INSERT INTO samples VALUES(?,?,?)",
+                                ((rid,p["seq"],encode(p)) for p in samples(variant, package)))
+                stats = projects.summary(projects.read_view(con, rid, interval=1), 1)
+                con.execute("UPDATE runs SET stats=? WHERE id=?", (encode(stats), rid))
+                ids.append(rid)
+            return ids[::-1]

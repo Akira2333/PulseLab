@@ -14,8 +14,9 @@ final class Readout {
         for (int option : INTERVALS) if (option == stored) return stored;
         return 1000;
     }
+    static final Readout FPS = new Readout("fps", "呈现帧率", "FPS", 1, true);
     static final Readout[] ALL = {
-        new Readout("fps", "呈现帧率", "FPS", 1, true),
+        FPS,
         new Readout("cpu", "整机 CPU", "%", 1, true),
         new Readout("gpu", "GPU 占用", "%", 1, true),
         new Readout("refresh_hz", "屏幕刷新率", "Hz", 1, true),
@@ -65,6 +66,17 @@ final class Readout {
         if (!Double.isFinite(x)) return "—";
         String prefix = key.equals("gpu") && sample.optBoolean("gpu_cached") ? "≈" : "";
         return prefix + String.format(Locale.ROOT, format, x);
+    }
+
+    static String frameState(JSONObject sample, boolean paused, boolean allowed) {
+        return OverlayPolicy.waiting(sample.optString("sf_state", ""), paused,
+                sample.optBoolean("local_connected"), sample.optBoolean("desktop_held") ||
+                "desktop".equals(sample.optString("preview_source", "")), allowed);
+    }
+
+    static boolean hasSelected(SharedPreferences prefs) {
+        for (Readout item : ALL) if (item.selected(prefs)) return true;
+        return false;
     }
 
     boolean selected(SharedPreferences prefs) { return prefs.getBoolean(key, enabled); }

@@ -4,6 +4,7 @@ import statistics
 from collections import deque
 
 from .analysis import bounded, numeric, summarize
+from .sampling import frame_gap
 
 # key: default, minimum, maximum, label, unit. The UI consumes the same definition.
 RULES = {
@@ -58,8 +59,7 @@ class RollingFrames:
     def update(self, p):
         layer = p.get("foreground"),p.get("sf_layer")
         rows = intervals(p)
-        note = p.get("sf_note") or ""
-        if not rows or layer!=self.layer or "缺失" in note or not p.get("is_foreground") or p.get("break_before"):
+        if not rows or layer!=self.layer or frame_gap(p) or not p.get("is_foreground") or p.get("break_before"):
             self.values.clear()
         self.layer = layer
         if rows and p.get("is_foreground"):
@@ -84,19 +84,27 @@ def interval_report(points, settings, interval=1, start=0, end=None):
     if not bounded(start,0,1e9) or (end is not None and not bounded(end,start,1e9)):
         raise ValueError("区间起止时间无效")
     selected = [p for p in points if p["t"] >= start and (end is None or p["t"] <= end)]
+    clip_leading = start > 0 and len(selected) > 1 and selected[0].get("sf_frames") is not None
+    if clip_leading:
+        # Inclusive power endpoints, but the first SF history describes the
+        # interval BEFORE the selection. Keep that sample as the left boundary.
+        selected[0] = dict(selected[0], sf_frames=None, fps=None, frame_ms=None,
+                           frame_intervals_ms=None, jank=None, big_jank=None,
+                           frame_max_ms=None, sf_note="")
     active = [p for p in selected if p.get("is_foreground") is True]
     def column(k):
         return [p[k] for p in active if numeric(p.get(k))]
     def avg(xs):
         return round(statistics.mean(xs),3) if xs else None
     fps = column("fps")
+    expected_fps = len(active) - int(clip_leading and selected[0].get("is_foreground") is True)
     summary = summarize(selected, interval)
     raw = [] if summary["ios_screen"] else [x for p in active for x in intervals(p)]
     summary.update(frame_stats(raw))
     summary.update(
         start=selected[0]["t"] if selected else None, end=selected[-1]["t"] if selected else None,
         active=len(active), fps_count=len(fps),
-        fps_coverage=round(100*len(fps)/len(active),2) if active else None,
+        fps_coverage=round(100*len(fps)/expected_fps,2) if expected_fps else None,
         fps_min=min(fps) if fps else None, fps_max=max(fps) if fps else None,
         fps_std=round(statistics.pstdev(fps),3) if fps else None,
         meet_pct=round(100*sum(x>=settings["target_fps"]*.95 for x in fps)/len(fps),2) if fps else None,
@@ -107,25 +115,19 @@ def interval_report(points, settings, interval=1, start=0, end=None):
         frame_mean_ms=avg(raw), gpu_pct=avg(column("gpu_pct")), app_cpu_pct=avg(column("app_cpu_pct")),
         app_mem_max=max(column("app_mem_mb"),default=None), brightness_pct=avg(column("brightness_pct")),
         power_samples=sum(numeric(p.get("power_w")) for p in active),
-        sf_gaps=sum("缺失" in (p.get("sf_note") or "") for p in active),
         cached_pss=sum(bool(p.get("app_mem_cached")) for p in active))
-    # Time-weight the aligned energy and presented-frame estimates over the same edges.
-    joules = frames = 0.
     drops = comparable = 0
     for a,b in zip(selected,selected[1:]):
         dt = b["t"] - a["t"]
-        if (b.get("break_before") or not 0 < dt <= max(3, interval*2.5) or not a.get("is_foreground") or not b.get("is_foreground")
+        if (b.get("break_before") or b.get("splice_before") or frame_gap(a) or frame_gap(b)
+                or not 0 < dt <= max(3, interval*2.5) or not a.get("is_foreground") or not b.get("is_foreground")
                 or a.get("foreground")!=b.get("foreground") or a.get("sf_layer")!=b.get("sf_layer")
                 or not all(numeric(p.get("fps")) for p in (a,b))):
             continue
         comparable += 1
         if a["fps"]-b["fps"] > 8:
             drops += 1
-        if not summary["ios_screen"] and all(numeric(p.get("power_w")) and p["fps"]>0 for p in (a,b)):
-            joules += dt*(a["power_w"]+b["power_w"])/2
-            frames += dt*(a["fps"]+b["fps"])/2
-    summary.update(drops=drops if comparable else None,
-                   mj_per_frame=round(1000*joules/frames,3) if frames else None)
+    summary["drops"] = drops if comparable else None
     events, current = [], {}
     prev = None
     for p in selected:

@@ -23,6 +23,8 @@ Thumbs.db
 .env*
 *.local
 local.properties
+adb-path.txt
+*.pftrace
 *.jks
 *.keystore
 *.p12

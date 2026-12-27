@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/Akira2333/PulseLab/actions/workflows/ci.yml/badge.svg)](https://github.com/Akira2333/PulseLab/actions/workflows/ci.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-55d9ae)](LICENSE)
-[English](README.en.md) · [下载源码](https://github.com/Akira2333/PulseLab/releases) · [开发指南](docs/architecture.md) · [接入自研 App](docs/Android上位机接口-v1.md) · [更新记录](CHANGELOG.md)
+[English](README.en.md) · [下载应用和源码](https://github.com/Akira2333/PulseLab/releases) · [开发指南](docs/architecture.md) · [接入自研 App](docs/Android上位机接口-v1.md) · [更新记录](CHANGELOG.md)
 
 # PulseLab
 
-在 Windows 上同步查看 Android 前台应用的呈现帧率、整机放电功率和硬件状态，把同一场景在多台手机上的结果放到一条时间轴上复查。数据保存在本机。**0.11.1 是源码预览版**，可先离线打开工作台，也可以自己实现手机端并复用桌面端。
+在 Windows 上同步查看 Android 前台应用的呈现帧率、整机放电功率和硬件状态，把同一场景在多台手机上的结果放到一条时间轴上复查。数据保存在本机。**0.12.0** 提供 Windows x64 便携版、Android APK 和本机 JSON 命令行。
+
+[下载 0.12.0](https://github.com/Akira2333/PulseLab/releases/tag/v0.12.0) · [记录与自动化](docs/CLI.md) · [真机验收与限制](docs/验收-0.12.md)
 
 | 想完成的测试 | 入口与结果 |
 | --- | --- |
@@ -17,7 +19,17 @@
 | 编辑、导出与复现 | [工程文件](docs/工程文件.md) · 框选、平移拼接或模拟补点，支持撤销、重做、工程往返、报告图与离线 HTML |
 | iOS 无线实验 | [可选组件](docs/iOS无线采集.md) · 独立 Python 环境，整屏 Core Animation 与电池低频采样，尚待真机验收 |
 
-## 在 Windows 上运行
+## 第一次使用
+
+1. 下载 [Windows x64 压缩包](https://github.com/Akira2333/PulseLab/releases/download/v0.12.0/PulseLab-0.12.0-windows-x64.zip)，解压到可写目录，双击 `PulseLab.exe`。程序在 Edge 或 Chrome 打开本地工作台。只想看已有数据时，可以运行 `.\PulseLab.exe --offline`。Windows 程序未做代码签名，可用发布页的 `SHA256SUMS.txt` 核对文件。
+2. 安装同目录的 `PulseLab.apk` 或[单独下载 Android 版](https://github.com/Akira2333/PulseLab/releases/download/v0.12.0/PulseLab-0.12.0-android.apk)。使用开发签名，只有相同签名的版本可以直接覆盖安装。安装 Android SDK Platform-Tools，按下文配置 ADB。多机连接可用 `.\PulseLab.exe --android-serial DEVICE` 指定一台。
+3. 打开[手机端](android/README.md)，按提示启用本机采样或连接桌面。授权悬浮窗后可拖动、精简、隐藏并在主界面恢复，不透明度范围为 25%–100%。读数为空时检查前台图层和采样来源。
+4. 在「新建测试」选择设备和目标应用。完成后进入「测试记录」，按名称、机型、包名、编号或时间筛选。点一条复盘，勾选 2–4 条对比。跨页最多选择 100 条，支持汇总 CSV、逐点 CSV、离线 HTML 或完整工程批量导出。删除前先备份完整工程，确认后不可撤销。
+5. 新库默认空白。旧库中带演示标记的记录归入「演示库」，不会自动删除或混入测试库。想体验工作台时可以手动生成示例。清空演示库后重启不会重建。已有库升级前建议先关闭程序并备份数据目录。
+
+使用脚本或 AI 调用时，参见 [CLI 指南](docs/CLI.md)。外部仪表对照见[功率计校准](docs/功率计校准.md)。
+
+## 从源码运行
 
 使用 Windows x64、Python 3.12 和 Edge 或 Chrome。在源码根目录打开 PowerShell。桌面核心只依赖 Python 标准库，离线模式关闭设备发现。
 
@@ -49,10 +61,11 @@ USB 调试可用于首次接入。测整机放电功耗时，先确认无线 ADB
 ## 构建与验证
 
 ~~~powershell
-# Windows → dist\PulseLab.exe
+# Windows → dist\PulseLab.exe 和 dist\PulseLab-CLI.exe
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\tools\build_windows.ps1
 .\.venv\Scripts\python.exe tools\check_desktop.py
+.\.venv\Scripts\python.exe tools\check_cli.py
 
 # Android → dist\PulseLab.apk，需按下方指南准备 JDK、SDK 和 D8
 .\android\build.ps1 -BridgePython .\.venv\Scripts\python.exe

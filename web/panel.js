@@ -84,6 +84,10 @@ window.PanelDesk=(()=>{
      await refresh()
     });cell('').appendChild(field)
    }else cell(t.apl?num(t.nits,2)+' · '+origin(t):'—');
+   const drift=cell(Number.isFinite(t.nits_drift_pct)?num(t.nits_drift_pct,2)+'%':'—');
+   if(Number.isFinite(t.nits_start)&&Number.isFinite(t.nits_end)){
+    drift.title='开始 '+num(t.nits_start,2)+' nit，结束 '+num(t.nits_end,2)+' nit'
+   }
    cell(power(t.value));cell(power(t.base));cell(power(t.delta));cell(t.kept+' / '+t.total);
    const comment=cell(t.note||t.reason);
    comment.title=t.reason+(t.drift!=null?'，黑场漂移 '+power(t.drift)+' W':'');

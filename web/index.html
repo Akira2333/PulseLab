@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PulseLab · 移动性能实验室</title><link rel="icon" href="/logo.svg">
-<link rel="stylesheet" href="/style.css"><script src="/timeview.js" defer></script><script src="/app.js" defer></script><script src="/insights.js" defer></script>
+<link rel="stylesheet" href="/style.css"><script src="/timeview.js" defer></script><script src="/charts.js" defer></script><script src="/forecast.js" defer></script><script src="/app.js" defer></script><script src="/records.js" defer></script><script src="/insights.js" defer></script><script src="/calibration.js" defer></script>
 <link rel="stylesheet" href="/studio.css"><link rel="stylesheet" href="/thermal.css">
 <script src="/evidence.js" defer></script><script src="/ocr.js" defer></script><script src="/poster.js" defer></script><script src="/thermal.js" defer></script><script src="/studio.js" defer></script>
 <link rel="stylesheet" href="/quality.css"><script src="/quality-engine.js" defer></script><script src="/quality-report.js" defer></script><script src="/quality.js" defer></script>
@@ -11,33 +11,140 @@
 <script src="/ios.js" defer></script>
 <script src="/display.js" defer></script>
 <link rel="stylesheet" href="/panel.css"><script src="/panel-plot.js" defer></script><script src="/panel.js" defer></script>
+<link rel="stylesheet" href="/records.css">
 </head>
 <body>
 <aside><div class="brand"><img src="/logo.svg" alt=""><span>Pulse<span>Lab</span></span></div>
-<nav id="nav"></nav>
+<nav id="nav" aria-label="工作台导航"></nav>
 <div class="asideBottom"><button id="guide" data-icon="help">使用指南</button><button id="quit" data-icon="exit">退出程序</button>
 <footer><span class="led"></span><span>本地服务</span><small id="version"></small></footer></div></aside>
 <main>
 <header><div class="crumb"><span>工作台</span><i data-icon="right"></i><b id="current"></b></div>
 <div class="actions"><button id="deviceCount" class="bare"></button><span class="separator"></span><button id="connect" data-icon="plus">连接设备</button></div></header>
 <div class="page">
-<div class="row between heading"><div class="row"><h1 id="title"></h1><span id="mode"></span></div>
-<div class="actions"><select id="history" title="选择测试会话"></select><button id="qualityEntry" hidden>画质对比</button><button id="new" class="primary" data-icon="play">新建测试</button></div></div>
+<div class="row between heading"><div class="row"><h1 id="title"></h1><span id="mode" role="status"></span></div>
+<div class="actions"><button id="recordImport" data-icon="upload">导入工程</button><select id="history" title="选择测试会话" aria-label="选择测试会话"></select><button id="qualityEntry" hidden>画质对比</button><button id="new" class="primary" data-icon="play">新建测试</button></div></div>
+<div id="demoBanner" class="row between" hidden><span>正在查看演示库 · 合成数据仅供体验</span><button class="bare" id="leaveDemo">返回测试库</button></div>
 <div id="status" hidden></div>
-<section id="monitor">
+<section id="records" aria-label="测试记录">
+ <div class="recordTabs" role="group" aria-label="切换记录库">
+  <button id="realTab" aria-pressed="true">测试库 <span id="realCount">0</span></button>
+  <button id="demoTab" aria-pressed="false">演示库 <span id="demoCount"></span></button>
+ </div>
+ <div id="recordWelcome" hidden>
+  <div class="welcomeIntro">
+   <h2 id="welcomeTitle"></h2>
+   <p id="welcomeNote"></p>
+   <div class="row wrap">
+    <button id="welcomeAction" class="primary"></button>
+    <button id="recordGuide" class="bare" data-icon="help">使用指南</button>
+   </div>
+  </div>
+  <svg class="recordArt" viewBox="0 0 410 300" fill="none" aria-hidden="true">
+   <defs>
+    <linearGradient id="caseEdge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8aeed2"/><stop offset=".5" stop-color="#31625f"/><stop offset="1" stop-color="#426c82"/></linearGradient>
+    <linearGradient id="caseFill" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1b4143"/><stop offset=".75" stop-color="#11232e"/><stop offset="1" stop-color="#182936"/></linearGradient>
+    <linearGradient id="pulseEdge"><stop stop-color="#68b3ff" stop-opacity="0"/><stop offset=".24" stop-color="#68b3ff"/><stop offset=".5" stop-color="#7bf9d0"/><stop offset=".85" stop-color="#59e5ba"/><stop offset="1" stop-color="#59e5ba" stop-opacity="0"/></linearGradient>
+    <pattern id="signalGrid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M0 15V0H15" stroke="#92c7cf" stroke-opacity=".2"/></pattern>
+   </defs>
+   <g stroke="#5be5bc" stroke-opacity=".14">
+    <circle cx="204" cy="149" r="129"/><circle cx="204" cy="149" r="105" stroke-dasharray="2 6"/>
+    <path d="M204 5v284M38 149h332" stroke-dasharray="2 5"/>
+   </g>
+   <g transform="rotate(14 220 150)">
+    <rect x="156" y="40" width="114" height="224" rx="21" fill="#0d171e" stroke="#325158" stroke-width="2"/>
+    <rect x="150" y="35" width="114" height="224" rx="21" fill="url(#caseFill)" stroke="url(#caseEdge)" stroke-width="1.6"/>
+    <rect x="157" y="42" width="100" height="210" rx="15" fill="url(#signalGrid)" stroke="#679d99" stroke-opacity=".32"/>
+    <rect x="194" y="48" width="26" height="5" rx="2.5" fill="#0b141d"/>
+    <path d="M193 243h28" stroke="#80b4b5" stroke-width="2" stroke-linecap="round"/>
+   </g>
+   <path d="M19 149h86l13-16 17 32 18-16h19l20-64 24 128 20-81 11 17h31l12-12 11 12h90" stroke="url(#pulseEdge)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+   <circle cx="105" cy="149" r="4.5" fill="#68b3ff"/><circle cx="301" cy="149" r="4.5" fill="#59e5ba"/>
+  </svg>
+ </div>
+ <article id="recordList" hidden>
+  <div class="recordFilter">
+   <div class="recordSearch"><i data-icon="search"></i><input type="search" aria-label="搜索记录" placeholder="搜索测试、机型、包名或编号" id="recordQuery" maxlength="160"></div>
+   <select id="recordModel" aria-label="按机型筛选"></select>
+   <select id="recordSource" aria-label="按来源或状态筛选">
+    <option value="">全部记录</option><option value="open">采集中</option><option value="local">本机采集</option><option value="import">导入工程</option>
+    <option value="sim">含模拟补点</option><option value="ios">iOS 整屏</option><option value="android">Android</option>
+   </select>
+   <select id="recordDate" aria-label="按日期筛选"><option value="0">全部日期</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+   <button id="clearQuery" class="bare" hidden>重置</button>
+  </div>
+  <div class="recordBatch">
+   <div class="row">
+    <span id="batchCount" role="status"></span>
+    <button class="bare" id="batchCancel" hidden>取消选择</button>
+   </div>
+   <div class="actions">
+    <button id="batchCompare" data-icon="compare" disabled>对比</button>
+    <button id="batchExport" data-icon="download" disabled>导出</button>
+    <button id="batchRemove" data-icon="trash" disabled>删除</button>
+   </div>
+  </div>
+  <div class="recordScroll">
+   <table aria-label="测试记录列表" id="recordTable">
+    <thead><tr>
+     <th scope="col"><input id="batchAll" type="checkbox" aria-label="选择本页可用记录"></th>
+     <th scope="col"><button data-sort="name">测试名称</button></th>
+     <th scope="col"><button data-sort="model">设备</button></th>
+     <th scope="col"><button data-sort="started">开始时间</button></th>
+     <th scope="col"><button data-sort="display_end">时长</button></th>
+     <th scope="col"><button data-sort="fps">平均 FPS</button></th>
+     <th scope="col"><button data-sort="power_w">功耗 W</button></th>
+     <th scope="col">操作</th>
+    </tr></thead>
+    <tbody id="recordRows"></tbody>
+   </table>
+   <div id="noMatches" hidden>没有符合条件的记录</div>
+  </div>
+  <div class="recordFoot">
+   <small id="recordInfo"></small>
+   <div class="row" id="recordPager"><button class="square" id="recordPrev" data-icon="left" aria-label="上一页"></button><span id="recordPage"></span><button class="square" id="recordNext" data-icon="right" aria-label="下一页"></button></div>
+  </div>
+ </article>
+</section>
+<dialog id="recordExport" aria-labelledby="recordExportTitle">
+ <div class="row between"><h2 id="recordExportTitle">导出测试记录</h2><button class="square close" data-icon="x" aria-label="关闭"></button></div>
+ <p id="exportCount"></p>
+ <fieldset id="exportFormats" aria-label="导出内容">
+  <label><input type="radio" name="recordFormat" value="summary" checked><span>对比汇总 CSV<small>每轮测试一行，可在表格中对比</small></span></label>
+  <label><input type="radio" name="recordFormat" value="html"><span>离线报告 HTML<small>每轮一份，包含图表和区间统计</small></span></label>
+  <label><input type="radio" name="recordFormat" value="csv"><span>采样明细 CSV<small>逐点数据，包含应用与设备信息</small></span></label>
+  <label><input type="radio" name="recordFormat" value="project"><span>可编辑工程 .pulselab<small>包含原始数据、隐藏区间、标记和报告素材</small></span></label>
+ </fieldset>
+ <p id="exportNote" role="status"></p>
+ <div class="actions"><button class="close">取消</button><button class="primary" data-icon="download" id="exportConfirm">下载 ZIP</button></div>
+</dialog>
+<dialog id="recordRemove" aria-labelledby="recordRemoveTitle" aria-describedby="removeNote">
+ <h2 id="recordRemoveTitle"></h2>
+ <ul id="removeList"></ul>
+ <p id="removeNote">将永久删除所选记录的全部样本、场景标记、工程编辑和关联画面。删除后无法撤销。</p>
+ <p id="removeError" role="alert"></p>
+ <div class="actions"><button class="close" autofocus>取消</button><button class="danger" data-icon="trash" id="removeConfirm">永久删除</button></div>
+</dialog>
+<article id="noRun" hidden>
+ <i data-icon="pulse"></i>
+ <h2 id="noRunHeading"></h2>
+ <p id="noRunText"></p>
+ <div class="row wrap"><button id="noRunAction" data-icon="devices">连接设备</button><button id="noRunImport" class="bare" data-icon="upload">导入工程</button></div>
+</article>
+<section id="monitor" hidden>
 <div class="metrics" id="cards"></div>
 <div class="split mainGrid">
 <article class="plotCard"><div class="row between"><h2>性能趋势</h2><div class="actions">
 <button id="analyze">区间分析</button><button id="fromMonitor" title="生成游戏实测海报">设计报告</button>
 <div class="seg" id="span"><button data-s="60">1 分钟</button><button data-s="300">5 分钟</button><button data-s="0" class="sel">全部</button></div>
 <button class="square" id="savePlot" data-icon="download" title="导出趋势图 PNG" aria-label="导出趋势图"></button></div></div>
-<div class="row legend"><span class="dot"></span><select id="m1"></select><span class="dot second"></span><select id="m2"></select></div>
+<div class="row legend"><span class="dot"></span><select id="m1" aria-label="左轴指标"></select><span class="dot second"></span><select id="m2" aria-label="右轴指标"></select></div>
 <div class="chart" id="mainPlot"></div>
-<small>停止测试后可在图上拖动框选，进入区间分析剔除数据。均值仅统计前台。</small>
+<small>停止测试后，可拖动框选时段进入区间分析。</small>
 </article>
 <article class="deviceCard"><div class="row between"><h2>测试概览</h2><i data-icon="phone"></i></div><div id="summary"></div></article>
 </div>
-<article><div class="row between"><h2>指标详情</h2><div class="actions"><div class="seg" id="category"></div>
+<article><div class="row between wrap"><h2>指标详情</h2><div class="actions wrap"><div class="seg" id="category"></div>
 <button id="csv" data-icon="download">导出 CSV</button></div></div><div id="details"></div></article>
 </section>
 <section id="inspect" hidden>
@@ -55,7 +162,7 @@
  <small id="cutCount"></small></div><button id="viewSample">样本明细</button><button id="fromInspect" data-icon="studio" class="primary">设计报告</button></div>
  <div class="row between wrap"><small>框选后点「剔除选区」，选择拼接或模拟补点。绿线为拼接处，琥珀色为模拟段。双击查看全程。</small><small id="cursorTime"></small></div>
 </article>
-<div class="split"><article><div class="row between"><h2>选区统计</h2><span class="tag" id="region"></span></div><div id="summaryRows"></div><p id="quality"></p></article>
+<div class="split"><article><div class="row between wrap"><div class="row wrap"><h2>选区统计</h2><span class="tag" id="region"></span></div><button id="calOpen" data-icon="bolt" hidden>功率计校准</button></div><div id="summaryRows"></div><div id="sampleHealth"></div><p id="quality"></p></article>
 <article><h2>测试环境</h2><div id="hardwareInfo"></div></article></div>
 <article><div class="row between"><h2>异常与场景</h2><small id="eventCount"></small></div><div id="eventList"></div></article>
 </section>
@@ -110,7 +217,7 @@
 </section>
 <dialog id="paperZoom"><div class="row between"><h2>成图预览</h2><button class="close" data-icon="x">关闭</button></div><canvas></canvas></dialog>
 <section id="compare" hidden>
-<article><div class="row between"><h2>选择对比会话</h2><div class="actions"><select id="cmpMetric"></select><button id="exportCompare" data-icon="download">导出对比图</button></div></div>
+<article><div class="row between"><h2>选择对比会话</h2><div class="actions"><select id="cmpMetric" aria-label="对比指标"></select><button id="exportCompare" data-icon="download">导出对比图</button></div></div>
 <div id="runs" class="runlist"></div><div id="cmpPlot" class="chart compare"></div>
 <div id="table"></div></article><p class="muted">最多选择 4 个会话，原始曲线以测试开始时间对齐。安卓汇总前台样本，iOS 仅表示整屏趋势。功耗按有效放电时间加权，跨平台数值不能直接比较。点击会话名称打开详情。</p>
 </section>
@@ -158,7 +265,7 @@
 <dialog id="qEdit"><form id="qNameForm"><div class="row between"><h2>画面信息</h2><button type="button" class="close">关闭</button></div><label>机型或画面名称<input required maxlength="80" id="qEditName"></label><label>场景<input maxlength="80" id="qEditScene"></label><p id="qDetails"></p><div class="row between wrap"><button id="qDelete" type="button" class="danger">移除画面</button><button type="button" id="qRaw">导出原图</button><button class="primary">保存</button></div></form></dialog>
 <dialog id="qWipe"><div class="row between"><h2>局部叠看　A / B</h2><button class="close">关闭</button></div><canvas></canvas><input aria-label="分界位置" type="range" min="0" max="100" value="50"></dialog>
 <section id="display" hidden>
- <article id="apSetup"><div class="row between wrap"><div class="row wrap"><span class="qkicker">DISPLAY LAB　/　09</span><select id="apMode" aria-label="测试方式"><option value="apl">黑场差分 · 多 APL</option><option value="white">全白扫描 · 旧版</option></select></div>
+ <article id="apSetup"><div class="row between wrap"><div class="row wrap"><span class="qkicker">屏幕功耗</span><select id="apMode" aria-label="测试方式"><option value="apl">黑场差分 · 多 APL</option><option value="white">全白扫描 · 旧版</option></select></div>
  <div class="row wrap"><button id="apOpen">导入测试记录</button><input id="apFiles" type="file" multiple accept=".json" hidden><button class="primary" id="dsGo">开始测试</button></div></div>
  <div class="dset"><label>安卓设备<select id="dsPhone" class="devices"></select></label>
  <label>窗口亮度档位 %<input id="dsLevels" value="15, 45, 85" maxlength="64"></label>
@@ -190,7 +297,7 @@
  <div class="row between wrap"><h2>逐档记录</h2><div class="row wrap"><select id="apRun" aria-label="当前测试"></select><button id="apJson">保存本机 JSON</button><button id="apRemove">移出对比</button></div></div>
  <p id="apMeta"></p>
  <div id="apTools" class="row between wrap"><label>报告机型别名　<input id="apAlias" maxlength="48" placeholder="保留原机型，选填"></label><button id="apRepeat">填入需复测的亮度档</button></div>
- <div class="qscroll"><table><thead><tr><th>请求亮度</th><th>白窗</th><th>中心 nit</th><th>整机 W</th><th>黑场 W</th><th>差值 W</th><th>保留</th><th>说明</th></tr></thead><tbody id="apTable"></tbody></table></div>
+ <div class="qscroll"><table><thead><tr><th>请求亮度</th><th>白窗</th><th>中心 nit</th><th>亮度漂移</th><th>整机 W</th><th>黑场 W</th><th>差值 W</th><th>保留</th><th>说明</th></tr></thead><tbody id="apTable"></tbody></table></div>
  <p>测后填写或更正 nit 后请保存 JSON。每个 APL 请独立读数。黑场用于同档前后校验，不需要填写 nit。已导入的原始文件不会被改写。</p>
  </article></div>
  <article class="dsChart"><div class="row between wrap"><h2 id="dsPhase">等待测试</h2><div class="row wrap"><button id="dsOpen">载入历史</button><input id="dsFile" type="file" hidden accept=".json"><button id="dsCsv" disabled>逐点 CSV</button><button id="dsData" disabled>归档 JSON</button><button id="dsSave" disabled>曲线 PNG</button></div></div>
@@ -213,7 +320,7 @@
 </section>
 <section id="automation" hidden>
 <div class="split"><article><div class="row between"><h2>操作脚本</h2><select id="scripts"></select></div>
-<label>脚本名称<input id="scriptName" value="浏览与滑动"></label>
+<label>脚本名称<input id="scriptName" placeholder="输入脚本名称"></label>
 <div class="row wrap" id="quick"><button data-q="tap">＋ 点击</button><button data-q="swipe">＋ 滑动</button><button data-q="wait">＋ 等待</button><button id="clear">清空</button></div>
 <textarea id="actions" spellcheck="false" aria-label="操作 JSON"></textarea>
 <p>横纵坐标为 0 至 1，原点在左上角，时长单位为毫秒。请保持录制和回放时的屏幕方向一致。</p>
@@ -253,7 +360,7 @@
  </div>
  <div class="row between"><small id="cutNote" role="status">保留原始记录，支持撤销与重做。</small><button type="button" class="close" autofocus>取消</button></div>
 </dialog>
-<dialog id="setup"><form id="startForm"><div class="row between"><h2>新建性能测试</h2><button type="button" class="square close" data-icon="x"></button></div>
+<dialog id="setup"><form id="startForm"><div class="row between"><h2>新建性能测试</h2><button type="button" class="square close" data-icon="x" aria-label="关闭"></button></div>
 <label>测试设备<select id="serial" class="devices" required></select></label>
 <label>测试名称<input type="text" id="name" maxlength="80" required value="前台性能测试"></label>
 <label>目标应用<div class="row"><input id="pkg" list="pkgList" placeholder="留空自动跟随前台应用"><button type="button" id="currentPkg">读取前台</button><button type="button" id="packages">应用列表</button></div></label>
@@ -261,16 +368,33 @@
 <label class="qcheck"><input type="checkbox" id="qualityAuto">随机留图 · 仅指定前台应用，最多 6 次。可能包含通知、影响性能。请用于离线场景。</label>
 <details><summary>采样、告警与定时设置</summary><div id="profile"></div><button type="button" id="defaults">恢复默认值</button></details>
 <p>指定包名后，请手动打开应用。目标离开前台时暂停统计，原始数据仍保留。高帧率场景建议选择 1 秒。</p><button type="submit" class="primary full" data-icon="play">开始采集</button></form></dialog>
-<dialog id="markDialog"><form id="markForm"><div class="row between"><h2>标记场景</h2><button type="button" class="square close" data-icon="x"></button></div>
+<dialog id="calibration" aria-labelledby="calTitle">
+ <form id="calForm">
+  <div class="row between"><h2 id="calTitle">外部功率计校准</h2><button type="button" class="close square" data-icon="x" aria-label="关闭"></button></div>
+  <p id="calRun"></p>
+  <label>参考功率 CSV<input id="calFile" required type="file" accept=".csv,text/csv" aria-describedby="calFileHint"></label>
+  <small id="calFileHint">使用 UTF-8 编码，首行为 <code>t,power_w</code>。时间按秒递增，功率以瓦计，至少 4 个测点，文件最大 8 MiB。</small>
+  <label>时间偏移（秒）<input id="calOffset" required type="number" min="-1000000000" max="1000000000" step="any" value="0" aria-describedby="calOffsetHint"></label>
+  <small id="calOffsetHint">输入同一时刻的手机会话秒数减去仪表秒数。已对齐请填 0。</small>
+  <p id="calStatus" role="status"></p>
+  <div id="calResults" hidden>
+   <div id="calMeans"></div><div id="calStats"></div>
+   <div id="calFit"></div>
+   <p id="calAdvice"></p>
+  </div>
+  <div class="actions"><button id="calSave" type="button" data-icon="download" disabled>导出 JSON</button><button class="primary" id="calStart" type="submit">计算偏差</button></div>
+ </form>
+</dialog>
+<dialog id="markDialog"><form id="markForm"><div class="row between"><h2>标记场景</h2><button type="button" class="square close" data-icon="x" aria-label="关闭"></button></div>
 <label>采样位置 · 秒<input id="markTime" type="number" step="any" required min="0"></label>
 <label>场景名称或批注<input id="markName" maxlength="80" required placeholder="例如 团战开始"></label>
 <button class="primary full" type="submit">保存标记</button></form></dialog>
-<dialog id="help"><div class="row between"><h2>使用指南</h2><button class="square close" data-icon="x"></button></div>
-<p>首次启动提供 3 个标有「演示」的合成会话，可直接体验对比、预测与导出。接入设备后，新建测试即可查看实测数据。</p>
+<dialog id="help"><div class="row between"><h2>使用指南</h2><button class="square close" data-icon="x" aria-label="关闭"></button></div>
+<p>接入设备后，点击「新建测试」开始采集。通过「测试记录」搜索、复盘、对比、批量导出或删除会话。演示库单独管理合成数据，需要时可手动创建。</p>
 <p>监测页面点击指标卡可切换曲线，悬停查看采样值。横线表示数据不可用。温度、GPU、帧时间等受系统权限和厂商实现限制。</p>
 <p>在「区间分析」拖动任意轨道框选一段时间，查看 1% Low、每帧能耗与异常事件。场景标记会保存到本地数据库，可一键导出能离线阅读的 HTML 报告。截图要求指定应用处于前台，请避开通知及敏感画面。</p>
 <p>停止测试后，框选并点击「剔除选区」。平移拼接会缩短时长，模拟补点会保留时长并标注模拟值。Ctrl+Z 撤销，Ctrl+Y 重做。旧工程已有空白时，先点「全部恢复」再重新框选。</p>
 <p>数据仅保存在本机 %LOCALAPPDATA%\PulseLab。CSV 包含完整样本和应用包名。关闭窗口后约 90 秒自动退出并停止任务，长时间测试请保持窗口打开。</p>
 <button id="toDevices" class="primary full">前往设备管理</button></dialog>
-<div id="toast" popover="manual"></div>
+<div id="toast" role="status" popover="manual"></div>
 </body></html>

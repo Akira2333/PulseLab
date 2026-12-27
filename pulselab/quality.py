@@ -1,6 +1,7 @@
 """Device captures and manual image evidence, separate from performance samples."""
 import base64
 import hashlib
+import math
 import struct
 import time
 
@@ -10,13 +11,20 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS quality_images(
     id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL, name TEXT NOT NULL,
     scene TEXT NOT NULL, source TEXT NOT NULL, stamp REAL, created REAL NOT NULL,
-    w INTEGER NOT NULL, h INTEGER NOT NULL, digest TEXT NOT NULL, image BLOB NOT NULL
+    w INTEGER NOT NULL, h INTEGER NOT NULL, digest TEXT NOT NULL, image BLOB NOT NULL,
+    uncertainty_s REAL
 );
 CREATE INDEX IF NOT EXISTS quality_by_run ON quality_images(run,id);
 """
-FIELDS = "id,run,name,scene,source,stamp,created,w,h,digest"
+FIELDS = "id,run,name,scene,source,stamp,created,w,h,digest,uncertainty_s"
 MAX_SIZE = 20*1024**2
 MAX_LIBRARY = 1024**3
+
+
+def migrate(con):
+    """Keep older captures, with unknown timing error represented by NULL."""
+    if "uncertainty_s" not in {row[1] for row in con.execute("PRAGMA table_info(quality_images)")}:
+        con.execute("ALTER TABLE quality_images ADD COLUMN uncertainty_s REAL")
 
 
 def _id(value):
@@ -31,7 +39,10 @@ def _text(value, required=True):
     return value.strip()
 
 
-def save(store, rid, name, scene, png, source, stamp=None):
+def save(store, rid, name, scene, png, source, stamp=None, uncertainty_s=None):
+    if uncertainty_s is not None and (stamp is None or type(uncertainty_s) not in (float, int)
+                                      or not math.isfinite(uncertainty_s) or uncertainty_s < 0):
+        raise ValueError("截图时间误差无效")
     if source not in ("manual","external","android","probe","recording"):
         raise ValueError("无效的画面来源")
     if not isinstance(png,str) or len(png)>MAX_SIZE*4//3+4:
@@ -53,8 +64,11 @@ def save(store, rid, name, scene, png, source, stamp=None):
         count,total = con.execute("SELECT count(*),coalesce(sum(length(image)),0) FROM quality_images").fetchone()
         if count>=512 or total+len(data)>MAX_LIBRARY:
             raise ValueError("本地画面库已满，请导出并移除不再需要的画面")
-        return con.execute("INSERT INTO quality_images VALUES(NULL,?,?,?,?,?,?,?,?,?,?)",
-            (rid,_text(name),_text(scene,False),source,stamp,time.time(),w,h,digest,data)).lastrowid
+        return con.execute(
+            "INSERT INTO quality_images(run,name,scene,source,stamp,created,w,h,digest,image,uncertainty_s) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, _text(name), _text(scene,False), source, stamp, time.time(), w, h,
+             digest, data, uncertainty_s)).lastrowid
 
 
 def handle(store, op, d):
@@ -99,8 +113,9 @@ class Probe:
             if run.signal.is_set():
                 return
             stamp = round((begin + end) * .5 - run.sample_start, 3)
-            save(run.lab.store,run.rid,self.model[:80],run.package[:80],png,"probe",stamp)
-            p.update(quality_stamp_s=stamp, quality_uncertainty_s=round((end-begin)*.5, 3))
+            uncertainty = round((end - begin) * .5, 3)
+            save(run.lab.store, run.rid, self.model[:80], run.package[:80], png, "probe", stamp, uncertainty)
+            p.update(quality_stamp_s=stamp, quality_uncertainty_s=uncertainty)
         except Exception as exc:
             p["quality_error"] = str(exc)[:160]
         finally:

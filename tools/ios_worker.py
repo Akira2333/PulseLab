@@ -150,9 +150,14 @@ async def frames_loop(api, client, address, latest):
 
 async def stream(api, client, address, device, stop):
     latest = dict(frame_state="starting", battery_state="starting")
-    tasks = [asyncio.create_task(battery_loop(api, client, latest)),
-             asyncio.create_task(frames_loop(api, client, address, latest))]
     start = time.monotonic()
+    channels = {
+        "battery": lambda: battery_loop(api, client, latest),
+        "frame": lambda: frames_loop(api, client, address, latest),
+    }
+    tasks = {key: asyncio.create_task(connect()) for key, connect in channels.items()}
+    attempts = dict.fromkeys(channels, 0)
+    retry_at = dict.fromkeys(channels, start + 2)
     try:
         emit("connected", **device)
         while not stop.is_set():
@@ -170,9 +175,16 @@ async def stream(api, client, address, device, stop):
             fresh_frame = fa <= 2.5 and latest["frame_state"] == "ok"
             fresh_battery = ba <= 2.5 and latest["battery_state"] == "ok"
             if not fresh_frame and not fresh_battery and (
-                    all(t.done() for t in tasks) or min(fa, ba) > 42):
+                    all(t.done() for t in tasks.values()) or min(fa, ba) > 42):
                 emit("error", reason="lost" if "frame_at" in latest or "battery_at" in latest else "no_channels")
                 return
+            # Keep a live channel independent. Retry only the lost service, with a bound.
+            for key, task in tasks.items():
+                if task.done() and attempts[key] < 3 and now >= retry_at[key]:
+                    attempts[key] += 1
+                    retry_at[key] = now + 2 ** (attempts[key] + 1)
+                    latest[key + "_state"] = "starting"
+                    tasks[key] = asyncio.create_task(channels[key]())
             if "frame_at" not in latest and "battery_at" not in latest:
                 continue
             emit("sample", at=round(now-start, 3), fps=value if fresh_frame else None,
@@ -181,9 +193,9 @@ async def stream(api, client, address, device, stop):
                  frame_rx=round(now-start-fa, 3) if value is not None and fresh_frame else None,
                  battery_rx=round(now-start-ba, 3) if battery and fresh_battery else None)
     finally:
-        for task in tasks:
+        for task in tasks.values():
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
 async def run(device, api):

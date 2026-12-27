@@ -1,10 +1,6 @@
 package io.pulselab.agent;
 
-import android.app.Notification;
 import android.app.KeyguardManager;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,6 +10,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.concurrent.CountDownLatch;
@@ -33,7 +30,6 @@ public final class AgentService extends Service implements Wire.Endpoint {
     private volatile boolean paused;
     private static volatile boolean motionPage;
     private static final String STOP = "io.pulselab.agent.STOP";
-    private static final String CHANNEL = "sampling";
     private static final String SUCCESS = "{\"ok\":true}";
     private static final String DENIED = "{\"ok\":false,\"error\":\"请在监视手机前台允许本次拍摄\"}";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,23 +57,13 @@ public final class AgentService extends Service implements Wire.Endpoint {
 
     @Override public void onCreate() {
         super.onCreate();
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "监测状态", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 1,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(this, 2,
-                new Intent(this, AgentService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        startForeground(42, new Notification.Builder(this, CHANNEL)
-            .setContentTitle("PulseLab 正在监测")
-            .setContentText("点按查看数据或调整悬浮窗")
-            .setSmallIcon(R.drawable.ic_status).setOngoing(true).setContentIntent(open)
-            .addAction(new Notification.Action.Builder(null, "结束监测", stop).build()).build());
+        preferences = getSharedPreferences(Readout.PREFS, MODE_PRIVATE);
+        MonitorNotice.display(this, true);
         alive = true;
         thread.start();
         worker = new Handler(thread.getLooper());
         sensors = new Sensors(this, worker);
         overlay = new Overlay(this);
-        preferences = getSharedPreferences(Readout.PREFS, MODE_PRIVATE);
         power = getSystemService(PowerManager.class);
         keyguard = getSystemService(KeyguardManager.class);
         channel = new SamplerChannel(this);
@@ -86,10 +72,22 @@ public final class AgentService extends Service implements Wire.Endpoint {
         worker.post(collect);
     }
 
+    void stopMonitoring() {
+        if (!alive) return;
+        preferences.edit().putBoolean(STOPPED,true).putLong(STOP_VERSION,stopVersion(this)+1).apply();
+        stopSelf();
+    }
+
+    void setOverlayVisible(boolean enabled) {
+        if (!alive || cameraMode || preferences.getBoolean(STOPPED, false)) return;
+        if (enabled && (!Settings.canDrawOverlays(this) || !Readout.hasSelected(preferences))) return;
+        preferences.edit().putBoolean(OverlayPolicy.SHOW, enabled).apply();
+        refreshOverlay();
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && STOP.equals(intent.getAction())) {
-            preferences.edit().putBoolean(STOPPED,true).putLong(STOP_VERSION,stopVersion(this)+1).apply();
-            stopSelf();
+            stopMonitoring();
             return START_NOT_STICKY;
         }
         preferences.edit().putBoolean(STOPPED,false).apply();
@@ -104,7 +102,7 @@ public final class AgentService extends Service implements Wire.Endpoint {
             lastRequest = 0;
             clearDesktop();
             session = new Wire(token, this);
-            channel.changed();
+            refreshOverlay();
             worker.removeCallbacks(collect);
             worker.post(collect);
         }
@@ -137,12 +135,42 @@ public final class AgentService extends Service implements Wire.Endpoint {
             if (!alive) return;
             if (cameraAuthorized && SystemClock.elapsedRealtime() - Math.max(authorizedAt, lastRequest) > 12000)
                 releaseCamera();
-            if (SelfPanel.floating()) overlay.hide();
-            else overlay.refresh(snapshot());
+            drawOverlay();
             SelfActivation.tick(AgentService.this);
             main.postDelayed(this, cameraMode ? 1000 : Readout.interval(preferences));
         }
     };
+
+    private void drawOverlay() {
+        if (!alive) return;
+        if (cameraMode || SelfPanel.floating() || !preferences.getBoolean(OverlayPolicy.SHOW, false)) {
+            overlay.hide();
+        } else {
+            overlay.refresh(snapshot());
+        }
+    }
+
+    // Deliver the new display packet promptly instead of waiting a second full poll.
+    // A draw must never signal a new poll or modify the desktop lease.
+    private final AtomicBoolean drawPending = new AtomicBoolean();
+    private volatile Runnable readoutChanged;
+
+    void subscribe(Runnable listener) { readoutChanged = listener; }
+    void unsubscribe(Runnable listener) {
+        if (readoutChanged == listener) readoutChanged = null;
+    }
+
+    void sampleReady() {
+        if (alive && (overlay.showing() || readoutChanged != null) && drawPending.compareAndSet(false, true)) {
+            main.post(() -> {
+                drawPending.set(false);
+                if (!alive) return;
+                Runnable listener = readoutChanged;
+                if (listener != null) listener.run();
+                if (overlay.showing()) drawOverlay();
+            });
+        }
+    }
 
     @Override public String handle(Wire source, String path, boolean usb) {
         if (!alive || source == null || source != session) return DENIED;
@@ -276,6 +304,7 @@ public final class AgentService extends Service implements Wire.Endpoint {
                 heldUntil = 0;
             }
             channel.changed();
+            sampleReady();
         }
     };
 
@@ -295,6 +324,7 @@ public final class AgentService extends Service implements Wire.Endpoint {
             if (hold > 0) main.postDelayed(expireHold, hold);
         }
         if (wake) channel.changed();
+        sampleReady();
     }
 
     boolean desktopHeld() { return heldUntil > SystemClock.elapsedRealtime(); }
@@ -311,7 +341,11 @@ public final class AgentService extends Service implements Wire.Endpoint {
 
     boolean wantsPreview() {
         if (!alive || paused || cameraMode || WhiteActivity.isShowing()
-                || !(MainActivity.isShowing() || motionPage || overlay.showing())) return false;
+                || SelfPanel.floating() || !(MainActivity.isShowing() || motionPage || overlay.showing())) return false;
+        return unlocked();
+    }
+
+    boolean unlocked() {
         try {
             return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
         } catch (RuntimeException unavailable) {
@@ -359,6 +393,7 @@ public final class AgentService extends Service implements Wire.Endpoint {
         main.removeCallbacks(refresh);
         refresh.run();
         channel.changed();
+        MonitorNotice.display(this, false);
     }
 
     private static String number(JSONObject data, String key) {
@@ -374,6 +409,8 @@ public final class AgentService extends Service implements Wire.Endpoint {
                 + " gpu=" + number(data, "gpu")
                 + " wants_preview=" + (data.optBoolean("wants_preview") ? 1 : 0)
                 + " overlay=" + (overlay.showing() ? 1 : 0)
+                + " opacity=" + OverlayPolicy.opacity(preferences.getInt(OverlayPolicy.OPACITY, OverlayPolicy.DEFAULT_OPACITY))
+                + " compact=" + (preferences.getBoolean(OverlayPolicy.COMPACT, false) ? 1 : 0)
                 + " source=" + data.optString("preview_source", "none")
                 + " local=" + (data.optBoolean("local_connected") ? 1 : 0)
                 + " pkg=" + data.optString("local_package", "")
@@ -403,6 +440,7 @@ public final class AgentService extends Service implements Wire.Endpoint {
 
     @Override public void onDestroy() {
         alive = false;
+        readoutChanged = null;
         SelfActivation.stop(this);
         current = null;
         clearDesktop();

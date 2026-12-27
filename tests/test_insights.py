@@ -99,12 +99,51 @@ class IntervalReports(unittest.TestCase):
         s = insights.interval_report(rows, insights.profile(), start=1, end=4)["summary"]
         self.assertEqual((s["start"], s["end"], s["active"], s["samples"]), (1, 4, 3, 4))
         self.assertEqual((s["fps_count"], s["fps_coverage"], s["meet_pct"]), (2, 66.67, 50))
-        self.assertEqual((s["fps_min"], s["fps_max"], s["drops"]), (35, 60, 1))
+        self.assertEqual((s["fps_min"], s["fps_max"], s["drops"]), (35, 60, None))
         self.assertEqual((s["intervals"], s["slow_count"], s["jank_total"]), (100, 1, 1))
         self.assertEqual((s["frame_max_ms"], s["p99_ms"], s["low_1_fps"]), (100, 20, 10))
         self.assertEqual((s["sf_gaps"], s["cached_pss"], s["app_mem_max"]), (1, 1, 1024))
         self.assertEqual((s["power_samples"], s["seconds"], s["power_w"]), (2, 1, 5))
-        self.assertEqual(s["mj_per_frame"], round(5000 / 47.5, 3))
+        self.assertIsNone(s["mj_per_frame"])  # A truncated ring cannot represent the whole second.
+
+    def test_efficiency_counts_only_the_frames_in_the_selected_interval(self):
+        for first, second, expected in ((120, 30, 100), (30, 120, 25), (60, 60, 50)):
+            rows = [point(t, fps=n, sf_frames=n, current_ma=-750, frame_intervals_ms=[1000/n]*n)
+                    for t, n in enumerate((first, second), 1)]
+            with self.subTest(first=first, second=second):
+                s = insights.interval_report(rows, insights.profile(), start=1, end=2)["summary"]
+                self.assertEqual((s["fps"], s["energy_frames"], s["intervals"]), (second, second, second))
+                self.assertEqual((s["energy_method"], s["mj_per_frame"]), ("counted", expected))
+                self.assertEqual(rows[0]["fps"], first)  # Selection never mutates the original.
+
+    def test_real_counts_cover_static_periods_and_use_the_device_window(self):
+        rows = [point(0, fps=None, sf_frames=None), point(1, fps=0, sf_frames=0),
+                point(2, fps=60, sf_frames=60)]
+        result = summarize(iter(rows))
+        self.assertEqual((result["fps"], result["energy_frames"], result["energy_seconds"]), (30, 60, 2))
+        self.assertEqual(result["mj_per_frame"], 133.333)
+        rows[2].update(t=2.5, sf_elapsed_s=2)
+        timed = summarize(rows)
+        self.assertEqual((timed["fps"], timed["energy_seconds"], timed["mj_per_frame"]), (20, 3, 200))
+
+    def test_legacy_rate_estimates_are_labelled_and_mixed_support_is_explicit(self):
+        rows = [point(0, fps=120), point(1, fps=40)]
+        stats = summarize(rows)
+        self.assertEqual((stats["energy_method"], stats["mj_per_frame"]), ("estimated", 100))
+        rows.append(point(2, sf_frames=60))
+        stats = summarize(rows)
+        self.assertEqual((stats["energy_method"], stats["mj_per_frame"]), ("mixed", 80))
+        rows.append(point(3, sf_frames=30, sf_note="环形记录缺失"))
+        self.assertEqual(summarize(rows)["energy_frames"], 100)
+
+    def test_latency_quality_excludes_edit_holes_and_detects_failures(self):
+        rows = [point(0, sample_latency_ms=100), point(3.2, sample_latency_ms=100),
+                point(4, error="timeout", is_foreground=False, sample_latency_ms=400),
+                point(12, break_before=True), point(19, splice_before=True), point(20, simulated=True)]
+        stats = summarize(rows)
+        self.assertEqual((stats["sample_missing"], stats["latency_p95_ms"]), (3, 400))
+        self.assertEqual(stats["sample_coverage"], 57.14)
+        self.assertIsNone(stats["energy_method"])
 
     def test_missing_or_discontinuous_frame_pairs_do_not_estimate_efficiency(self):
         cases = [point(1, sf_layer="B"), point(1, foreground="other"),

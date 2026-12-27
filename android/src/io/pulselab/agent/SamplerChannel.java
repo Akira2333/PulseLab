@@ -155,9 +155,10 @@ final class SamplerChannel implements AutoCloseable {
                         latest = poll && owner.localDemand() ? reading : null;
                         // Count accepted local FPS packets once, including real
                         // zero-rate samples. UI reads and IDLE replies never count.
-                        if (latest != null && latest.localFrame()) frameSamples.incrementAndGet();
-                        if (latest == null || latest.usable()) emptySince = 0;
-                        else if (emptySince == 0) emptySince = now;
+                        boolean hasFrame = latest != null && latest.localFrame();
+                        if (hasFrame) frameSamples.incrementAndGet();
+                        emptySince = OverlayPolicy.missingSince(emptySince, now, latest != null, hasFrame);
+                        if (latest != null) owner.sampleReady();
                         long remaining = interval - (SystemClock.elapsedRealtime() - start);
                         wait(Math.max(25, remaining));
                     }
@@ -197,13 +198,13 @@ final class SamplerChannel implements AutoCloseable {
         Peer peer = active;
         if (peer == null || peer.stopping) return false;
         long since = peer.emptySince;
-        return since > 0 && SystemClock.elapsedRealtime() - since >= 5000;
+        return OverlayPolicy.fallback(since, SystemClock.elapsedRealtime());
     }
     String message() {
         if (!owner.localEnabled()) return "已停用本机采集";
         if (owner.desktopHeld()) return "电脑正式采集中，本机采样已暂停";
         if (!connected()) return diagnostic;
-        if (empty()) return "本机连续缺测，等待电脑回传";
+        if (empty()) return "本机呈现帧持续缺测，可连接电脑复核";
         return owner.wantsPreview() ? "本机采样器已连接" : "本机采样器待机";
     }
     void endLocal() {

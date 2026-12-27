@@ -1,28 +1,11 @@
 """Measurement policy. Keep raw measurements, inferred quantities and missing data distinct."""
 import base64
-import math
 import statistics
 import time
 from collections import deque
 
 from .ios_energy import IOSPower
-
-
-def numeric(x):
-    return type(x) in (float, int) and math.isfinite(x)
-
-
-def bounded(x, lo, hi):
-    return numeric(x) and lo <= x <= hi
-
-
-def battery_power(p):
-    if p.get("battery_simulated") or p.get("plugged") or p.get("battery_status")==2:
-        return None
-    i, v = p.get("current_ma"), p.get("voltage_mv")
-    if p.get("charging") is False and bounded(i, -30000, -.01) and bounded(v, 2000, 10000):
-        return round(-i * v / 1e6, 5)
-    return None
+from .sampling import SamplingStats, battery_power, bounded, numeric
 
 
 class Optical:
@@ -118,11 +101,13 @@ class CrossCheck:
 def summarize(points, interval=1):
     duration = wh = fg_time = 0.
     ios = IOSPower()
+    timing = SamplingStats(interval)
     caps, fps, temps, cpus, frames = [], [], [], [], []
     prev = None
     samples = simulated = 0
     for p in points:
         samples += 1
+        timing.add(p)
         if ios.seen or p.get("ios_sample") == 1:
             ios.add(p)
         simulated += int(p.get('simulated') is True)
@@ -146,11 +131,15 @@ def summarize(points, interval=1):
         # The IORegistry clock advances independently of Core Animation.
         duration, wh = ios.seconds, ios.wh
     avg = lambda x: round(statistics.mean(x), 3) if x else None
+    counted = bool(timing.frame_seconds and not ios.seen and not simulated)
+    mean_fps = round(timing.frame_count / timing.frame_seconds, 3) if counted else avg(fps)
     return dict(samples=samples, simulated_samples=simulated, has_simulated=bool(simulated), ios_screen=ios.seen,
                 seconds=round(duration, 3), foreground_s=round(fg_time, 3),
                 wh=round(wh, 6), power_w=round(wh*3600/duration, 4) if duration else None,
-                capacity_mah=statistics.median(caps) if caps else None, fps=avg(fps),
-                battery_c=max(temps) if temps else None, cpu_pct=avg(cpus), frame_ms=avg(frames))
+                capacity_mah=statistics.median(caps) if caps else None, fps=mean_fps,
+                fps_method="counted" if counted else "sampled" if fps else None,
+                battery_c=max(temps) if temps else None, cpu_pct=avg(cpus), frame_ms=avg(frames),
+                **timing.result())
 
 
 def forecast(scenes, capacity, voltage, usable):

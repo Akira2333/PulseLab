@@ -8,6 +8,7 @@ import base64
 import csv
 import io
 import json
+import tempfile
 import zipfile
 import unittest
 
@@ -139,6 +140,33 @@ def synthetic_archive():
 
 
 class PanelArchiveReview(unittest.TestCase):
+    def test_drift_threshold_is_inclusive_for_all_baselines(self):
+        for first, last, passed in ((.44, .56, True), (.40, .52, True), (.44, .56001, False),
+                                    (1, 1.15, True), (1.15001, 1, False)):
+            with self.subTest(first=first, last=last):
+                rows = [dict(value=n, apl=apl, mid=t)
+                        for t, (n, apl) in enumerate(((first, 0), (2, 100), (last, 0)))]
+                result = panel.calculate(rows, 3)[1]
+                self.assertEqual(result["delta"] is not None, passed)
+
+    def test_automatic_brightness_endpoints_are_recomputed_and_screened(self):
+        data = synthetic_archive()
+        data.update(meter="mk550t", meter_id="mk-0123456789abcdef")
+        light = data["stages"][1]
+        light.update(source="mk550t", nits=900, nits_start=100, nits_end=95, nits_drift_pct=0)
+        accepted = panel.review(data)
+        row = accepted["stages"][1]
+        self.assertEqual((row["nits"], row["nits_drift_pct"], row["delta"]), (97.5, -5, .4))
+        self.assertEqual(panel.review(accepted), accepted)
+        light["nits_end"] = 94
+        rejected = panel.review(data)
+        self.assertIsNone(rejected["stages"][1]["delta"])
+        self.assertEqual(panel.match(rejected["stages"], 25, 97)["kind"], "missing")
+        for bad in (None, False, 0, 5001):
+            light["nits_end"] = bad
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                panel.review(data)
+
     def test_manual_and_meter_provenance_survive_import(self):
         data = synthetic_archive()
         data["stages"][1]["source"] = "mk550t"
@@ -368,6 +396,44 @@ class MeterReview(unittest.TestCase):
         sweep.point.side_effect = [{},ValueError("焦点已切换")]
         with self.assertRaises(ValueError):
             sweep.illuminate(meter,75,25,1)
+
+    def test_two_exposures_per_white_window_and_reload_after_disconnect(self):
+        for end in (198, RuntimeError("已断开")):
+            with self.subTest(end=end), tempfile.TemporaryDirectory() as folder:
+                sweep = panel.PanelSweep(Mock(), Path(folder))
+                sweep.adb.shell.return_value = ("AC powered: false\nUSB powered: false\n"
+                                                "Wireless powered: false\nstatus: 3\n")
+                sweep.show = Mock()
+                sweep.set_level = Mock()
+                sweep.point = lambda level, apl: dict(
+                    level=level, apl=apl, current_raw_ma=-500 if apl else -250, voltage_mv=4000,
+                    power_w=2 if apl else 1, battery_status=3, active=True, charging=False, plugged=False)
+                elapsed = [0.]
+
+                def advance(delta):
+                    elapsed[0] += delta
+                    return False
+
+                sweep.cancel.wait = advance
+                meter = Mock()
+                meter.status.return_value = dict(available=True, serial=self.serial)
+                meter.measure.side_effect = [200, end]
+                with patch("pulselab.meter.Meter", return_value=meter), patch.object(panel, "time") as clock:
+                    clock.monotonic.side_effect = lambda: elapsed[0]
+                    clock.time.side_effect = lambda: 1800000000 + elapsed[0]
+                    sweep.start("fixture", "test", dict(
+                        levels=[50], apls=[100], count=10, warm=3, meter="mk550t"))
+                    sweep.thread.join(3)
+                    self.assertFalse(sweep.thread.is_alive())
+                self.assertEqual(meter.measure.call_count, 2)
+                meter.close.assert_called_once_with()
+                record = json.loads(Path(sweep.info["archive"]).read_text(encoding="utf8"))
+                row = panel.review(record)["stages"][1]
+                if isinstance(end, Exception):
+                    self.assertEqual(row["meter_error"], "已断开")
+                    self.assertIsNone(row["delta"])
+                else:
+                    self.assertEqual((row["nits"], row["delta"]), (199, 1))
 
 
 if __name__ == "__main__":
