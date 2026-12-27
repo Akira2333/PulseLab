@@ -196,6 +196,14 @@ class IOSLifecycle(unittest.TestCase):
                 self.assertEqual(locate(self.base), (override, worker))
             with patch.dict("os.environ", {"PULSELAB_IOS_PYTHON": "relative.py"}):
                 self.assertIsNone(locate(self.base)[0])
+            bundle = self.base/"_MEI_temp"
+            cli_script = bundle/"tools"/"ios_worker.py"
+            cli_script.parent.mkdir(parents=True)
+            cli_script.touch()
+            with patch("sys._MEIPASS", str(bundle), create=True):
+                self.assertEqual(locate(self.base), (python, cli_script))
+            with patch("sys.executable", str(self.base/"PulseLab-CLI")):
+                self.assertEqual(locate(self.base), (None, None))
 
     def test_transport_is_validated_and_retained_across_scan_and_stream(self):
         self.installed()

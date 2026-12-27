@@ -31,6 +31,14 @@ flowchart LR
 | 编辑、数据交换与展示 | [timeline.py](../pulselab/timeline.py)、[projects.py](../pulselab/projects.py)、[studio.js](../web/studio.js) | [时间轴重放](../tests/test_projects_timeline.py) · [工程往返](../tests/test_project_review.py) |
 | iOS 实验适配 | [ios.py](../pulselab/ios.py)、[独立进程](../tools/ios_worker.py) | [采样](../tests/test_ios.py) · [模拟设备](../tests/test_ios_worker.py) |
 
+## macOS 与跨平台采集
+
+- [Mac 原生窗口](../macos/PulseLab.swift) 使用 AppKit 和 WKWebView。每次启动生成会话令牌，通过子进程环境传给应用包内的 CLI。服务在 IPv4 回环地址选择空闲端口，窗口只加载该源。用户关闭窗口或进程失去父管道时，服务停止采集并结束。导入导出使用系统文件对话框，[Vision](../macos/OCR.swift) 通过标准输入接收单张已校验 PNG。
+- [host.py](../pulselab/host.py) 统一主机名、数据目录、应用包根目录与 ADB 路径。Finder 启动时独立搜索用户 SDK 和常见 Homebrew 目录。Mac 打包版从包内读取个人设备采集脚本，独立 Python 环境位于用户应用支持目录。
+- [iOS 适配层](../pulselab/ios.py) 在用户查找设备后启动独立工作进程。通过 USB 或 Wi-Fi 选择已信任的设备，两个数据通道独立采集。[功率积分](../pulselab/ios_energy.py) 和 [Android 采样](../pulselab/sampling.py) 分开处理，双方共用记录、报告和工程。
+- [多机对比](../web/compare.js) 可同时显示已结束和实时记录。命令行 `compare` 从一次数据库快照读取已结束记录。两者保留采集范围和 USB 功率缺测。跨机时间对齐依据各自测试相对秒数。
+- 详见 [构建与安装](macOS.md)、[iOS 连接](iOS无线采集.md)、[跨平台验收](验收-0.13.md)。两种 Mac 架构分别编译，不依赖跨架构模拟。
+
 ## 0.12 的数据路径
 
 1. [采样调度](../pulselab/lab.py)按设备建立会话。Android 的 [metrics](../pulselab/metrics.py) 合并一次 ADB 查询，[surface](../pulselab/surface.py) 识别当前 Activity、候选图层、时间基线和环形记录。切换图层会重建基线。自动截图每会话最多一个在途任务，保存实际截图时间和不确定度，停止时等待收尾。

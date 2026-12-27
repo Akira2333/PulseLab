@@ -29,8 +29,10 @@ cp tools/ios_worker.py "$res/tools/"
 cp tools/ios_worker.py tools/ios_setup.sh "$stage/tools/"
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 cp -R licenses "$stage/"
+cp -R docs "$stage/"
+cp VERSION "$stage/"
+printf 'https://github.com/Akira2333/PulseLab/tree/v%s\n' "$version" > "$stage/SOURCE.txt"
 cp docs/macOS.md "$stage/README.md"
-cp docs/CLI.md docs/iOS无线采集.md "$stage/"
 cat > "$stage/PulseLab-CLI" <<'LAUNCH'
 #!/bin/bash
 exec "$(dirname "$0")/PulseLab.app/Contents/MacOS/PulseLab-CLI" "$@"

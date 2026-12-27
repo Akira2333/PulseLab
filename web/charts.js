@@ -27,6 +27,7 @@ function chart(id,series,dual=false){
  const min=id==='cmpPlot'?0:Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
  const max=Math.max(...series.map(s=>s.data[s.data.length-1]?.t||0),min+1);
  const X=t=>left+(t-min)*W/(max-min);
+ const enabled=series.map(s=>s.data.some(p=>Number.isFinite(p[s.k])));
  let axes=dual?series.map(s=>bounds([s])):[bounds(series)];
  function Y(v,i){let [a,b]=axes[dual?i:0];return top+(b-v)/(b-a)*H}
  function draw(px){
@@ -35,6 +36,7 @@ function chart(id,series,dual=false){
    const yy=top+i*H/4;
    ctx.beginPath();ctx.setLineDash([4,5]);ctx.strokeStyle='#2b3442';ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();
    axes.forEach(([a,b],j)=>{
+    if(dual&&!enabled[j])return;
     ctx.textAlign=j?'left':'right';ctx.fillStyle='#8696ac';
     ctx.fillText(num(b-i*(b-a)/4,b-a<5?2:b-a<20?1:0),j?w-right+10:left-10,yy)
    });

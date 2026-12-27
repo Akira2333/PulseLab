@@ -176,10 +176,14 @@ def locate(base):
         bundled = getattr(sys, "_MEIPASS", None)
         if bundled:
             roots.append(Path(bundled))
-        roots.append(Path(sys.executable).parent.parent / "Resources")
-    roots.append(Path(base))
-    if Path(base).name.lower() == "dist":
-        roots.append(Path(base).parent)
+        exe_dir = Path(sys.executable).parent
+        if exe_dir.parts[-2:] == ("Contents", "MacOS"):
+            roots.append(exe_dir.parent / "Resources")
+        # A missing resource must not run an arbitrary script beside Downloads/*.app.
+    else:
+        roots.append(Path(base))
+        if Path(base).name.lower() == "dist":
+            roots.append(Path(base).parent)
     for root in roots:
         script = root/"tools"/"ios_worker.py"
         if script.is_file():

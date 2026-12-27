@@ -7,6 +7,10 @@ venv="$HOME/Library/Application Support/PulseLab/ios-venv"
 case "${1:-}" in
     --check) ;;
     "")
+        if [[ -n "${PULSELAB_IOS_PYTHON:-}" ]]; then
+            echo 'A custom interpreter is configured. Use --check or unset PULSELAB_IOS_PYTHON to install.' >&2
+            exit 2
+        fi
         if [[ ! -x "$venv/bin/python3" ]]; then
             python="${PULSELAB_PYTHON:-python3.12}"
             "$python" -I -c 'import sys; assert sys.version_info[:2] == (3,12), "Use CPython 3.12"'

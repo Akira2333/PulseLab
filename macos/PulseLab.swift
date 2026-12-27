@@ -212,13 +212,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         webView.callAsyncJavaScript("""
             for (let i = 0; i < 120; i++) {
                 if (document.querySelector('#recordWelcome')?.offsetWidth > 0 && window.IOSDesk
-                    && document.getElementById('realCount').textContent === '0') return 'ready'
+                    && document.getElementById('realCount').textContent === '0') {
+                    nav('devices')
+                    const valid = document.querySelectorAll('#iosTransport button').length === 2
+                        && document.querySelector('#iosSetup').textContent.includes('ios_setup.sh')
+                        && document.querySelector('#iosScan').disabled
+                    if (!valid) return 'Unexpected offline iOS component state'
+                    nav('compare')
+                    if (!document.querySelector('#cmpPlot')) return 'Comparison panel missing'
+                    nav('records')
+                    return 'ready'
+                }
                 await new Promise(resolve => setTimeout(resolve, 100))
             }
             return document.body.innerText.slice(0,300)
             """, arguments: [:], in: nil, in: .page) { status in
                 if case .success(let value) = status, value as? String == "ready" {
-                    print("Native window, WKWebView and empty library OK")
+                    print("Native window, WKWebView, empty library, iOS setup and comparison UI OK")
                     self.stopping = true
                     NSApp.terminate(nil)
                 } else { self.fail("WKWebView 未加载测试记录首页 \(status)") }

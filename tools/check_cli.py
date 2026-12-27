@@ -45,6 +45,9 @@ def check():
             assert call("state")["platform"] in ("macos", "windows", "other")
             ids = call("examples")
             assert len(ids) == 3 and call("list") == []
+            compared = call("compare", *map(str, ids), "--start", "10", "--end", "28")
+            assert not compared["mixed_scope"] and len(compared["runs"]) == 3
+            assert all(row["samples"] == 19 for row in compared["runs"])
             assert call("report", str(ids[0]))["summary"]["samples"] == 181
             summary = Path(directory) / "runs.zip"
             call("export", *map(str, ids), "--format", "summary", "--out", summary)

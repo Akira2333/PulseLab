@@ -10,7 +10,7 @@ from .insights import interval_report, profile
 from .ios_energy import scope_fields
 
 ACTIONS = {"calibrate", "context", "report", "html", "project", "project-import", "project-export",
-           "edit", "points", "examples", "runs-delete", "runs-export"}
+           "edit", "points", "examples", "runs-delete", "runs-export", "compare"}
 SUMMARY = ("id", "name", "model", "package", "started", "demo", "imported", "revision",
            "samples", "seconds", "foreground_s", "fps", "low_1_fps", "p99_ms",
            "power_w", "wh", "mj_per_frame", "energy_method", "energy_frames",
@@ -93,7 +93,39 @@ def export_runs(store, ids, fmt):
     return output.getvalue()
 
 
+def compare_runs(store, ids, start=0, end=None):
+    """Read all edited summaries at one SQLite revision, without inventing a winner."""
+    check_ids(ids)
+    if not 2 <= len(ids) <= 4:
+        raise ValueError("请选择 2 至 4 条已结束的记录")
+    rows = []
+    with store.open() as con:
+        con.execute("BEGIN")
+        for rid in ids:
+            row = con.execute(store._meta_sql + " WHERE r.id=?", (rid,)).fetchone()
+            if not row or row["stats"] is None:
+                raise ValueError(f"记录 #{rid} 不存在或仍在采集中")
+            run = store.unpack(row)
+            if rows and bool(run["demo"]) != bool(rows[0]["demo"]):
+                raise ValueError("实测库与演示库不能混合对比")
+            stats = session_report.read_snapshot(con, rid, start, end)["summary"]
+            # Do not inherit full-run values for a metric missing in a subrange.
+            item = {k: run.get(k) for k in ("id", "name", "model", "package", "demo", "revision",
+                                             "fps_scope", "ios_screen", "ios_transport", "has_simulated")}
+            item.update({k: stats.get(k) for k in ("start", "end", "samples", "fps", "fps_count",
+                         "fps_coverage", "fps_method", "sample_coverage", "battery_c", "power_w",
+                         "seconds", "wh", "low_1_fps", "p99_ms", "mj_per_frame")})
+            if not item["seconds"]:
+                item.update(wh=None, power_w=None)
+            rows.append(item)
+    mixed = len({item["fps_scope"] for item in rows}) > 1
+    return dict(alignment="elapsed_seconds", mixed_scope=mixed, runs=rows,
+                note="整屏和前台图层帧率只能对照趋势，不能直接排名" if mixed else "")
+
+
 def handle(store, op, data):
+    if op == "compare":
+        return compare_runs(store, data.get("ids"), data.get("start", 0), data.get("end"))
     if op == "project-import":
         return projects.import_project(store, data)
     if op == "examples":

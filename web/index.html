@@ -190,7 +190,7 @@
    </div>
    <div data-pane="test" hidden>
     <div class="twoFields"><label>环境温度 · °C<input data-design="ambient" type="number" min="-50" max="90" step=".1" placeholder="未测"></label><label>亮度 · nit<input data-design="nits" type="number" min="0" max="20000" placeholder="未测"></label></div>
-    <label>网络<input data-design="net" list="radioList" maxlength="20" placeholder="选择或输入网络"></label><datalist id="radioList"><option>Wi-Fi</option><option>5G</option><option>4G</option><option>离线</option></datalist>
+    <label>网络<input data-design="net" list="radioList" maxlength="20" placeholder="选择或输入网络"></label><datalist id="radioList"><option>Wi-Fi</option><option>USB</option><option>5G</option><option>4G</option><option>离线</option></datalist>
     <label>运行模式 / 散热<input data-design="mode" maxlength="30" placeholder="如 电竞模式 · 风扇开启"></label>
     <label>画质和帧率档位<input data-design="quality" maxlength="32" placeholder="如 流畅画质 / 165 FPS"></label>
     <label>画面备注<input data-design="note" maxlength="48" placeholder="测试场景、版本或特别说明"></label>
@@ -228,7 +228,7 @@
 <div class="split">
 <article><div class="row between"><h2>帧率交叉检查</h2><button id="fromFrames">框选与剔除</button><button data-icon="download" id="frameExport">导出图表</button></div>
 <div class="row legend" id="frameLegend"></div><div class="chart" id="framePlot"></div><div id="frameNote"></div></article>
-<article><h2>外部相机</h2><div id="preview"><canvas width="64" height="36" id="cameraView" hidden></canvas><span id="noCamera">等待监视手机</span></div>
+<article><h2>Android 外部相机</h2><div id="preview"><canvas width="64" height="36" id="cameraView" hidden></canvas><span id="noCamera">等待监视手机</span></div>
 <label>被测手机<select id="target" class="devices"></select></label><label>监视手机<select id="camera" class="devices"></select></label>
 <label>亮度差阈值 · 灰阶<input type="number" id="threshold" value="4" min="0.1" step="0.1"></label>
 <button class="primary full" id="cameraBtn">连接监视手机</button><p id="cameraNote" class="muted"></p></article>

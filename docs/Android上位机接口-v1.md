@@ -1,6 +1,6 @@
 # PulseLab Android 接入协议 v1
 
-适用 Windows 0.11.1 和 0.12.0。上位机为客户端，手机为受签名保护的 HTTP 服务端。最小实现是一个可由系统 shell 启动的配对 Activity、一个保持监听的服务和两种形式的 `GET /sample`。手机无需自行实现 ADB 客户端、无线配对、SurfaceFlinger、相机、白屏或小窗即可上传传感器。
+适用 Windows 0.11.1、0.12.0、0.13.0 及 macOS 0.13.0。上位机为客户端，手机为受签名保护的 HTTP 服务端。最小实现是一个可由系统 shell 启动的配对 Activity、一个保持监听的服务和两种形式的 `GET /sample`。手机无需自行实现 ADB 客户端、无线配对、SurfaceFlinger、相机、白屏或小窗即可上传传感器。
 
 [独立样例与构建说明](../examples/android-peer/README.md) · [固定签名测试向量](../examples/android-peer/vectors.json)
 

@@ -12,7 +12,7 @@ def platform_name():
 def default_home():
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "PulseLab"
-    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "PulseLab"
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PulseLab"
 
 
 def base_dir(root):

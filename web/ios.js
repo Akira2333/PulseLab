@@ -85,7 +85,7 @@ window.IOSDesk = (() => {
     el("Open").disabled=pending;
     text("Scan",busy&&!live?"查找中…":"查找设备");
     text("Stop",stopping?"正在停止…":"停止 iOS 采集");
-    text("Tip",!enabled?"当前为离线模式。启动联网实例后可查找已信任的手机。":
+    text("Tip",!enabled?"当前为离线模式。退出后以普通模式启动即可查找已信任的手机。":
       usb?"解锁后用数据线连接电脑，首次连接请在手机上确认信任。":"手机与电脑连接同一局域网。测功耗前请拔线并移除无线充电器。");
     text("State",!enabled?"离线模式":!installed?"待安装组件":stopping?"正在停止":
       live?"采集中　#"+id:busy?"正在查找":devices.length?"已发现 "+devices.length+" 台":"待连接");
@@ -112,14 +112,14 @@ window.IOSDesk = (() => {
 
   function pair(){
     const android=state.runs.filter(r=>!r.demo&&r.open&&!r.ios_screen&&Object.values(state.sessions).some(s=>s.id===r.id));
-    const ios=!!current.id;
+    const ios=!!current.id,connected=state.devices.some(d=>d.state==='device');
     $("livePair").hidden=!ios&&!android.length;
     $("pairDevice").hidden=!ios||android.length<2;
     choice($("pairDevice"),android.map(r=>option(r.id,r.model+" · #"+r.id)).join(""),$("pairDevice").value);
     $("pairTip").textContent=ios&&android.length?"两端均在采集，按各自测试起点查看曲线。":ios?
       "iOS 正在采集，可同时启动 Android 测试。":"Android 正在采集，可在下方连接 iPhone 或 iPad。";
     $("pairAction").hidden=!ios;
-    $("pairAction").textContent=android.length?"实时对比":"启动 Android 测试";
+    $("pairAction").textContent=android.length?"实时对比":connected?"启动 Android 测试":"连接 Android";
     $("pairAction").disabled=!!current.stopping
   }
 
@@ -138,7 +138,10 @@ window.IOSDesk = (() => {
   }
   on("pairAction",async()=>{
     const android=+$("pairDevice").value,ios=current.id;
-    if(!android)return setup();
+    if(!android){
+      if(state.devices.some(d=>d.state==='device'))return setup();
+      return $("deviceList").scrollIntoView({block:"center"})
+    }
     if(!ios||!meta(android).open)throw Error("会话已变化，请刷新设备列表");
     await window.Studio?.flush();
     await openRun(ios);

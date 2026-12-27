@@ -130,6 +130,16 @@ class CrossPlatformLibrary(unittest.TestCase):
         self.assertIn("Core Animation", html)
         for value in ("Wi-Fi", "SurfaceFlinger", KEY):
             self.assertNotIn(value, html)
+        comparison = self.api("compare", ids=ids)
+        self.assertTrue(comparison["mixed_scope"])
+        self.assertTrue(comparison["note"])
+        self.assertEqual([r["id"] for r in comparison["runs"]], ids)
+        ios = next(r for r in comparison["runs"] if r["ios_screen"])
+        self.assertEqual((ios["fps_scope"], ios["ios_transport"], ios["power_w"], ios["wh"]),
+                         ("screen", "usb", None, None))
+        self.assertEqual(ios["fps"], 30)
+        with self.assertRaises(ValueError):
+            self.api("compare", ids=[apple, self.store.examples()[0]])
         archive = self.archive(ids, "project")
         for rid in ids:
             copy = self.lab.handle("project-import", archive[f"run-{rid}.pulselab"])

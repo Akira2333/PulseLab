@@ -1,6 +1,6 @@
 # 用脚本或 AI 控制 PulseLab
 
-`PulseLab-CLI.exe` 与工作台共用本机 API。源码开发时将命令前缀换成 `python -X utf8 cli.py`。使用 `--help` 查看所有子命令。全局选项 `--port` 放在子命令前，默认端口为 39870。
+Windows 的 `PulseLab-CLI.exe` 和 macOS 的 `./PulseLab-CLI` 与工作台共用本机 API。源码开发时将命令前缀换成 `python -X utf8 cli.py`。使用 `--help` 查看所有子命令。全局选项 `--port` 放在子命令前，默认端口为 39870。
 
 ## 两分钟验证离线工作流
 
@@ -58,6 +58,34 @@ try {
 | 扩展操作 | `call 操作名` 从标准输入读取 UTF-8 JSON 对象，参见[扩展接口](扩展接口.md)。导入、批量导出、删除须用专门命令 |
 | 结束服务 | `exit` |
 
+## iOS 采集与混合对比
+
+完成 [iOS 组件安装](iOS无线采集.md) 和 USB 信任后，在 macOS 解压目录的终端执行下列命令。Windows 使用前文 PowerShell 的启动流程并移除 `--offline`。开启多设备发现会枚举已授权的 Android 设备，限制安卓范围可给 `serve` 增加 `--serial DEVICE`。`--port 0 serve` 可自动选端口，需从首次输出的本地 URL 中取出端口并传给每次调用。
+
+~~~bash
+export PULSELAB_TOKEN="$(openssl rand -hex 32)"
+./PulseLab-CLI serve &
+# 等待打印本机 URL 后，再执行其余命令
+./PulseLab-CLI ios-scan --transport usb
+./PulseLab-CLI ios-status
+~~~
+
+扫描异步完成。等 `data.busy=false`，核对 `data.error` 与 `data.devices`，将下面的 DEVICE_KEY 替换成选定条目的 `id`。切换成 Wi-Fi 后先用 `ios-scan --transport wifi` 重新查找。启动返回本次记录的整数编号，停止必须提供同一编号。下例用编号 12 和另一条已结束的 Android 记录 11 演示。
+
+~~~bash
+./PulseLab-CLI ios-start --transport usb --device DEVICE_KEY --name "场景 A"
+./PulseLab-CLI ios-status
+./PulseLab-CLI points 12 --after -1
+./PulseLab-CLI ios-stop --id 12
+# 等 ios-status 显示 busy=false，确认两端已结束后再对比
+./PulseLab-CLI compare 11 12 --start 5 --end 30
+./PulseLab-CLI export 11 12 --format summary --out comparison.zip
+./PulseLab-CLI exit
+unset PULSELAB_TOKEN
+~~~
+
+`compare` 接受同库中 2–4 条已结束的记录，读取一次 SQLite 快照。可选起止秒数按各自测试起点计算。`runs` 保留输入顺序，`mixed_scope=true` 时不能直接比较应用渲染高低。`fps_scope=screen` 表示 iOS 整屏，`foreground` 表示 Android 前台图层。`ios_transport` 区分 USB、Wi-Fi。`seconds` 表示有效放电时长，`start` 与 `end` 表示命中的编辑后时间范围。缺失值以 `null` 返回。`ios-status` 提供 iOS 设备列表，`devices` 沿用 Android 列表。
+
 ## 参考场景与 Perfetto
 
 以下命令直接使用指定的 ADB 设备或本地文件，可独立于 `serve` 运行。基准需要已安装本版 APK，会占用手机前台。跟踪会记录系统其他图层，原始文件需妥善保管。
@@ -73,6 +101,6 @@ try {
 
 ## 自动化约定
 
-除 `serve`、帮助和版本查询外，命令按 UTF-8 输出一个 JSON 对象。成功示例为 `{"ok":true,"version":"0.12.0","data":[]}`。运行时错误返回 `{"ok":false,"error":"…"}` 和退出码 1。参数错误退出码 2，诊断在标准错误。基准执行完成但未达标时也返回 1，此时 `ok=true` 且 `data.passed=false`。文件输出拒绝覆盖已有路径。
+除 `serve`、帮助和版本查询外，命令按 UTF-8 输出一个 JSON 对象。成功示例为 `{"ok":true,"version":"0.13.0","data":[]}`。运行时错误返回 `{"ok":false,"error":"…"}` 和退出码 1。参数错误退出码 2，诊断在标准错误。基准执行完成但未达标时也返回 1，此时 `ok=true` 且 `data.passed=false`。文件输出拒绝覆盖已有路径。
 
 AI 客户端应先读取状态，绑定允许的设备、包名与操作范围。仅把所需字段传给模型。采样缺失时保留 `null`。启动、停止或导入超时后先复查状态，避免重复执行。导出、安装、删除和涉及他人屏幕的操作要尊重操作者授权，令牌本身具有本机工作台的控制权限。

@@ -43,6 +43,10 @@ def parser():
     listing.add_argument("--demo", action="store_true")
     listing.add_argument("--model")
     listing.add_argument("--package")
+    compare = sub.add_parser("compare", help="按相同相对时间范围对比 2 至 4 条已结束记录")
+    compare.add_argument("ids", type=int, nargs="+")
+    compare.add_argument("--start", type=float, default=0)
+    compare.add_argument("--end", type=float)
     for op in DEVICE:
         cmd = sub.add_parser(op)
         cmd.add_argument("--serial", required=True)
@@ -164,6 +168,8 @@ def execute(args):
         return [r for r in api("state")["runs"] if bool(r["demo"]) == args.demo
                 and (not args.model or r["model"] == args.model)
                 and (not args.package or r["package"] == args.package)]
+    if op == "compare":
+        return api(op, ids=args.ids, start=args.start, end=args.end)
     if op == "start":
         return api(op, serial=args.serial, name=args.name, package=check_package(args.package),
                    profile={"duration":args.duration}, interval=args.interval, quality_auto=args.screenshots)

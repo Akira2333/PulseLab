@@ -1,14 +1,15 @@
 ![PulseLab · Mobile Performance and Power](docs/assets/cover.svg)
 
 [![CI](https://github.com/Akira2333/PulseLab/actions/workflows/ci.yml/badge.svg)](https://github.com/Akira2333/PulseLab/actions/workflows/ci.yml)
+[![macOS](https://github.com/Akira2333/PulseLab/actions/workflows/macos.yml/badge.svg)](https://github.com/Akira2333/PulseLab/actions/workflows/macos.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-55d9ae)](LICENSE)
 [English](README.en.md) · [下载应用和源码](https://github.com/Akira2333/PulseLab/releases) · [开发指南](docs/architecture.md) · [接入自研 App](docs/Android上位机接口-v1.md) · [更新记录](CHANGELOG.md)
 
 # PulseLab
 
-在 Windows 上同步查看 Android 前台应用的呈现帧率、整机放电功率和硬件状态，把同一场景在多台手机上的结果放到一条时间轴上复查。数据保存在本机。**0.12.0** 提供 Windows x64 便携版、Android APK 和本机 JSON 命令行。
+在 Mac 或 Windows 上采集 Android 应用图层帧率、整机放电功率和硬件状态，接入无需安装 App 的 iPhone 或 iPad，把多台设备的测量曲线按测试起点对齐。数据保存在本机。
 
-[下载 0.12.0](https://github.com/Akira2333/PulseLab/releases/tag/v0.12.0) · [记录与自动化](docs/CLI.md) · [真机验收与限制](docs/验收-0.12.md)
+[下载 0.13.0](https://github.com/Akira2333/PulseLab/releases/tag/v0.13.0) · [记录与自动化](docs/CLI.md) · [Mac 安装](docs/macOS.md) · [iPhone 与 iPad](docs/iOS无线采集.md) · [验收范围](docs/验收-0.13.md)
 
 | 想完成的测试 | 入口与结果 |
 | --- | --- |
@@ -17,12 +18,29 @@
 | 画质一致性与光学复核 | [画质指标](docs/画质指标.md) · 比较同场景局部细节，结合截图前后视频和第二台设备的光学证据复查异常 |
 | 场景续航与回放 | [场景自动化](docs/场景自动化.md) · 录制、回放、批量执行，按实测负载组合和电池容量估算续航 |
 | 编辑、导出与复现 | [工程文件](docs/工程文件.md) · 框选、平移拼接或模拟补点，支持撤销、重做、工程往返、报告图与离线 HTML |
-| iOS 无线实验 | [可选组件](docs/iOS无线采集.md) · 独立 Python 环境，整屏 Core Animation 与电池低频采样，尚待真机验收 |
+| iOS 免安装采集（实验） | [USB 或 Wi-Fi](docs/iOS无线采集.md) · 记录整屏 Core Animation 和电池数据，支持与 Android 同时采集，尚待真机验收 |
 
-## 第一次使用
+## 选择上位机
 
-1. 下载 [Windows x64 压缩包](https://github.com/Akira2333/PulseLab/releases/download/v0.12.0/PulseLab-0.12.0-windows-x64.zip)，解压到可写目录，双击 `PulseLab.exe`。程序在 Edge 或 Chrome 打开本地工作台。只想看已有数据时，可以运行 `.\PulseLab.exe --offline`。Windows 程序未做代码签名，可用发布页的 `SHA256SUMS.txt` 核对文件。
-2. 安装同目录的 `PulseLab.apk` 或[单独下载 Android 版](https://github.com/Akira2333/PulseLab/releases/download/v0.12.0/PulseLab-0.12.0-android.apk)。使用开发签名，只有相同签名的版本可以直接覆盖安装。安装 Android SDK Platform-Tools，按下文配置 ADB。多机连接可用 `.\PulseLab.exe --android-serial DEVICE` 指定一台。
+| 系统 | 下载 | 使用 |
+| --- | --- | --- |
+| macOS · Apple 芯片 | [arm64](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-macos-arm64.zip) | 解压后打开 `PulseLab.app`，详见 [Mac 安装](docs/macOS.md) |
+| macOS · Intel | [x86_64](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-macos-x86_64.zip) | 包含原生窗口、离线 OCR 和 CLI |
+| Windows x64 | [便携版](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-windows-x64.zip) | 解压后运行 `PulseLab.exe`，内含 CLI 和 Android APK |
+
+Mac 版使用本地临时签名，未经 Apple 公证。Windows 桌面程序未做代码签名。下载后请核对 `SHA256SUMS.txt`。升级前退出已有实例并备份数据目录。
+
+## 一起测 Android 和 iPhone
+
+1. 配好 Android SDK Platform-Tools，授权 ADB 并选定安卓目标应用。Android 伴随端可[单独下载](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-android.apk)。
+2. iPhone 不用安装 App。在电脑上按 [iOS 说明](docs/iOS无线采集.md) 安装可选采集组件，用 USB 连接并在 Finder 或 Apple Devices 与手机两端确认信任。进入「设备管理」，选择 USB 或 Wi-Fi 后查找设备。
+3. 分别开始两端采集。在「多机对比」中勾选两条记录查看实时趋势。也能在「测试记录」中对比已结束的会话、回看或导出。停止某台设备不会停止另一台。
+4. iOS 记录整屏 Core Animation，Android 记录前台图层。跨平台趋势用于复查同场景的波动，不能直接当作游戏原生帧率排名。iOS 的 FPS 依赖开发者服务。USB 采集时放电功耗留空，测电池趋势请改用 Wi-Fi 并断开供电。
+
+## Windows 和 Android 首次使用
+
+1. 下载 [Windows x64 压缩包](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-windows-x64.zip)，解压到可写目录，双击 `PulseLab.exe`。程序在 Edge 或 Chrome 打开本地工作台。只想看已有数据时，可以运行 `.\PulseLab.exe --offline`。Windows 程序未做代码签名，可用发布页的 `SHA256SUMS.txt` 核对文件。
+2. 安装同目录的 `PulseLab.apk` 或[单独下载 Android 版](https://github.com/Akira2333/PulseLab/releases/download/v0.13.0/PulseLab-0.13.0-android.apk)。使用开发签名，只有相同签名的版本可以直接覆盖安装。安装 Android SDK Platform-Tools，按下文配置 ADB。多机连接可用 `.\PulseLab.exe --android-serial DEVICE` 指定一台。
 3. 打开[手机端](android/README.md)，按提示启用本机采样或连接桌面。授权悬浮窗后可拖动、精简、隐藏并在主界面恢复，不透明度范围为 25%–100%。读数为空时检查前台图层和采样来源。
 4. 在「新建测试」选择设备和目标应用。完成后进入「测试记录」，按名称、机型、包名、编号或时间筛选。点一条复盘，勾选 2–4 条对比。跨页最多选择 100 条，支持汇总 CSV、逐点 CSV、离线 HTML 或完整工程批量导出。删除前先备份完整工程，确认后不可撤销。
 5. 新库默认空白。旧库中带演示标记的记录归入「演示库」，不会自动删除或混入测试库。想体验工作台时可以手动生成示例。清空演示库后重启不会重建。已有库升级前建议先关闭程序并备份数据目录。
