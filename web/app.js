@@ -39,13 +39,24 @@ const metrics={
  camera_fps:['相机采样率','FPS',1],optical_fps:['画面变化率','次/s',1],optical_delta:['亮度差','灰阶',2]
 };
 Object.assign(metrics,{
- brightness_pct:['屏幕亮度','%',1],skin_c:['机身温度','°C',1],low_1_fps:['滚动 1% Low','FPS',1],
+ brightness_pct:['屏幕亮度','%',1],skin_c:['机身温度','°C',1],low_1_fps:['逐帧滚动 1% Low','FPS',1],
  mj_per_frame:['每帧能耗','mJ',2],app_mem_age_s:['PSS 数据年龄','s',1],sensor_age_s:['快照重复时长','s',1],
  frame_p99_ms:['P99 帧时间','ms',1],sf_refresh_hz:['SF 刷新率','Hz',1],
  app_threads:['应用线程','个',0],app_rss_mb:['应用 RSS','MiB',0],app_swap_mb:['应用 Swap','MiB',0],
  app_java_mb:['Java 堆','MiB',0],app_native_mb:['原生堆','MiB',0],app_graphics_mb:['图形内存','MiB',0],
  gyro_rads:['角速度','rad/s',2],proximity_cm:['接近距离','cm',1],magnetic_ut:['磁场','μT',1]
 });
+const iosExtended={
+ gpu_renderer_pct:['GPU 渲染器','%',1],gpu_tiler_pct:['GPU 分块单元','%',1],
+ ios_read_kbs:['应用磁盘读取','KiB/s',1],ios_write_kbs:['应用磁盘写入','KiB/s',1],
+ ios_app_rx_pps:['应用收包','包/s',1],ios_app_tx_pps:['应用发包','包/s',1]
+};
+const iosOnly={
+ ...iosExtended,
+ ios_free_mb:['系统空闲内存估算','MiB',0],ios_footprint_mb:['应用物理占用','MiB',1],
+ ios_app_rx_kbs:['应用下行速率','KiB/s',1],ios_app_tx_kbs:['应用上行速率','KiB/s',1]
+};
+Object.assign(metrics,iosOnly);
 const groups={
  '常用':'frame_ms low_1_fps gpu_pct app_mem_mb cpu_mhz gpu_mhz rx_kbs tx_kbs current_ma voltage_mv cpu_c frames_per_j brightness_pct skin_c jank mj_per_frame',
  '帧率':'fps gfx_fps frame_ms frame_p95_ms frame_p99_ms frame_max_ms jank big_jank refresh_hz sf_refresh_hz sf_frames frames_per_j camera_fps optical_fps',
@@ -96,9 +107,9 @@ function download(name,blob){let a=document.createElement('a');a.href=URL.create
 function saveJson(name,obj){download(name+'.json',new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}))}
 function csv(source=points){
  if(!source.length)throw Error('没有可导出样本');
- const cols=[...new Set(['run','demo','model','name','target','splice_count','simulated_samples','simulated','splice_before',...source.flatMap(Object.keys)])],r=meta();
+ const cols=[...new Set(['run','demo','model','name','target','fps_scope','frame_source','ios_transport','splice_count','simulated_samples','simulated','splice_before',...source.flatMap(Object.keys)])],r=meta();
  const cell=v=>{let s=typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'');if(typeof v==='string'&&/^[\s=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
- const out=[cols.join(','),...source.map(p=>{const v={run:rid,demo:r.demo,model:r.model,name:r.name,target:r.package,...p,simulated:!!p.simulated,splice_before:!!p.splice_before,splice_count:r.splice_count||0,simulated_samples:r.simulated_samples||0};return cols.map(c=>cell(v[c])).join(',')})];
+ const out=[cols.join(','),...source.map(p=>{const v={run:rid,demo:r.demo,model:r.model,name:r.name,target:r.package,...p,fps_scope:r.ios_screen?'screen':'foreground',ios_transport:r.ios_transport,frame_source:r.frame_source,simulated:!!p.simulated,splice_before:!!p.splice_before,splice_count:r.splice_count||0,simulated_samples:r.simulated_samples||0};return cols.map(c=>cell(v[c])).join(',')})];
  download((r.demo?'演示-':'')+(r.has_simulated?'含模拟补点-':'')+rid+'.csv',new Blob(['\ufeff'+out.join('\r\n')],{type:'text/csv;charset=utf-8'}))
 }
 function settings(){
@@ -126,8 +137,9 @@ function meanPower(data,interval){
  }
  return seconds?integral/seconds:null
 }
-const metricLabel=k=>meta().ios_screen&&k==='fps'?'整屏 CA 帧率':meta().ios_screen&&k==='power_w'?'低频放电估算':metrics[k][0];
-const iosChannels=['fps','power_w','battery_pct','battery_c','current_ma','voltage_mv','capacity_mah','design_mah'];
+const iosMetricName=k=>({fps:'整屏 CA 帧率',power_w:'低频放电估算',cpu_pct:'整机 CPU',gpu_pct:'整机 GPU',mem_mb:'已用内存估算',mem_total_mb:'总内存估算',app_cpu_pct:'应用 CPU · 单核',rx_kbs:'整机下行速率',tx_kbs:'整机上行速率'}[k]||metrics[k][0]);
+const metricLabel=k=>meta().ios_screen?iosMetricName(k):metrics[k][0];
+const iosChannels=['fps','power_w','cpu_pct','gpu_pct','gpu_renderer_pct','gpu_tiler_pct','mem_mb','mem_total_mb','ios_free_mb','rx_kbs','tx_kbs','app_cpu_pct','ios_footprint_mb','app_rss_mb','ios_app_rx_kbs','ios_app_tx_kbs','ios_app_rx_pps','ios_app_tx_pps','ios_read_kbs','ios_write_kbs','battery_pct','battery_c','current_ma','voltage_mv','capacity_mah','design_mah'];
 function iosLink(run,source=[]){
  const mode=run.ios_transport||(state.ios?.id===run.id?state.ios.transport:null);
  if(mode==='usb'||mode==='wifi')return mode==='usb'?'USB':'Wi-Fi';
@@ -139,7 +151,7 @@ function monitorScope(ios,usb){
  const key=usb?'usb':ios?'ios':'android';
  if(lastScope===key)return;
  lastScope=key;
- const options=Object.keys(metrics).filter(k=>!ios||iosChannels.includes(k)).map(k=>option(k,metricLabel(k)+' · '+metrics[k][1])).join('');
+ const options=Object.keys(metrics).filter(k=>ios?iosChannels.includes(k):!Object.hasOwn(iosOnly,k)).map(k=>option(k,metricLabel(k)+' · '+metrics[k][1])).join('');
  $('m1').innerHTML=options;$('m2').innerHTML=option('','关闭副轴')+options;
  $('m1').value='fps';$('m2').value=usb?'battery_pct':'power_w';
  $('category').hidden=ios
@@ -148,7 +160,7 @@ function dashboard(){
  const p=last(),r=meta(), show=span?points.filter(v=>v.t>=p.t-span):points;
  const ios=!!r.ios_screen,usb=ios&&iosLink(r,points)==='USB';
  monitorScope(ios,usb);
- const cards=ios?['fps','power_w','battery_pct','battery_c']:['fps','power_w','cpu_pct','battery_c'];
+ const cards=ios?['fps',usb?'battery_pct':'power_w','cpu_pct','gpu_pct']:['fps','power_w','cpu_pct','battery_c'];
  $('cards').innerHTML=cards.map((k,i)=>{
   const data=show.filter(v=>v.is_foreground&&Number.isFinite(v[k])).map(v=>v[k]),avg=data.reduce((x,y)=>x+y,0)/data.length;
   let note='采样均值 '+fmt(avg,k);
@@ -158,14 +170,15 @@ function dashboard(){
   if(k==='power_w'&&p.charging)note='外部供电';
   if(k==='power_w'&&usb)note='USB 连接不计放电';
   if(ios&&!data.length&&k!=='power_w')note=r.open?'等待读数':'无有效读数';
-  return `<button class="metric" data-k="${k}" ${usb&&k==='power_w'?'disabled':''} style="--c:${colors[i]}"><h3>${icon(['pulse','bolt',ios?'battery':'cpu','temp'][i])}${metricLabel(k)}</h3><div class="number"><strong>${usb&&k==='power_w'?'—':fmt(p[k],k)}</strong><em>${metrics[k][1]}</em></div><small>${note}</small>${ios&&k!=='fps'?'':spark(data.slice(-42),colors[i])}</button>`
+  return `<button class="metric" data-k="${k}" ${usb&&k==='power_w'?'disabled':''} style="--c:${colors[i]}"><h3>${icon(['pulse',usb?'battery':'bolt','cpu',ios?'cpu':'temp'][i])}${metricLabel(k)}</h3><div class="number"><strong>${usb&&k==='power_w'?'—':fmt(p[k],k)}</strong><em>${metrics[k][1]}</em></div><small>${note}</small>${ios&&k!=='fps'?'':spark(data.slice(-42),colors[i])}</button>`
  }).join('');
  const supply=usb?'USB 连接':p.battery_simulated?'模拟电池':p.charging===true?'外接供电':p.charging===false?'电池供电':'供电未知';
  $('summary').innerHTML=`<div class="model"><b>${esc(r.model||'等待设备')}</b><div>${esc(r.name||'请新建测试')}</div></div>${kv(supply,val(p.battery_pct,'battery_pct'))}<div class="meter">${Array.from({length:30},(_,i)=>'<span class="'+(i*100/30<p.battery_pct?'on':'')+'"></span>').join('')}</div><hr>`+
  kv('测试时长',time(p.t))+(r.ios_screen?kv('统计范围','整屏 Core Animation'):kv('前台应用',p.foreground||'—'))+ (ios?kv('连接方式',iosLink(r,points)):kv('屏幕刷新率',val(p.refresh_hz,'refresh_hz')))+kv('采样间隔',r.interval?r.interval+' 秒':'—')+kv('数据来源',r.demo?'演示数据':p.link||'—');
  all('[data-cat]').forEach(b=>b.classList.toggle('sel',cat===b.dataset.cat));
- $('details').innerHTML=ios?iosChannels.map(k=>kv(metricLabel(k),val(p[k],k))).join('')+
- kv('电池读数年龄',Number.isFinite(p.ios_battery_age_s)?num(p.ios_battery_age_s)+' s':'—'):
+ $('details').innerHTML=ios?iosChannels.filter(k=>!iosExtended[k]||Number.isFinite(p[k])).map(k=>kv(metricLabel(k),val(p[k],k))).join('')+
+ kv('电池读数年龄',Number.isFinite(p.ios_battery_age_s)?num(p.ios_battery_age_s)+' s':'—')+
+ kv('目标应用',r.package||'未指定')+kv('应用 CPU 口径','单核为 100%')+kv('资源状态',r.open?state.ios?.resource_status||'等待采样':'见各项读数'):
  groups[cat].split(' ').map(k=>kv(metrics[k][0],val(p[k],k))).join('')+
  (cat==='资源'?(p.cpu_cores_mhz||[]).map((v,i)=>kv('核心 '+i,val(v,'cpu_mhz'))).join('')+
  (p.cpu_cores_pct||[]).map((v,i)=>kv('核心 '+i+' 占用',val(v,'cpu_pct'))).join('')+
@@ -173,6 +186,7 @@ function dashboard(){
  (cat==='电池'?kv('容量来源',p.capacity_source||'—')+kv('电流来源',p.current_source||'—')+
     kv('原始电流',p.current_raw_ma==null?'—':num(p.current_raw_ma,1)+' mA')+
     (p.current_inverted?kv('电流方向','按放电状态校正'):''):'');
+ window.PerformanceDesk?.monitor(r,show);
  chart('mainPlot',[$('m1').value,$('m2').value].filter(Boolean).map((k,i)=>({k,data:show,color:colors[i],name:metricLabel(k)})),true);
 }
 

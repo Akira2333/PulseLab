@@ -11,7 +11,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 FILES = ("README.md", "README.en.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
-         "VERSION", "android/README.md", "tools/ios_worker.py", "tools/ios_setup.ps1")
+         "VERSION", "android/README.md", "tools/ios_worker.py", "tools/ios_metrics.py", "tools/ios_setup.ps1",
+         "examples/apple-presentations/PulseLabFrames.swift", "examples/apple-presentations/README.md")
 BINARIES = ("PulseLab.exe", "PulseLab-CLI.exe", "PulseLab.apk")
 
 

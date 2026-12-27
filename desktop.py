@@ -22,7 +22,7 @@ VERSION = (ROOT/"VERSION").read_text().strip()
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js","text/javascript"),
          "/insights.js": ("insights.js","text/javascript"),
          "/style.css": ("style.css","text/css"), "/logo.svg": ("logo.svg","image/svg+xml")}
-for name in ("compare.js","calibration.js","records.js","records.css","charts.js","forecast.js","quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
+for name in ("compare.js","calibration.js","records.js","records.css","charts.js","forecast.js","quality.js","quality.css","quality-metrics.js","quality-worker.js","quality-engine.js","quality-audit.js","ios.js","performance.js","performance.css","display.js","panel.js","panel-plot.js","panel.css","quality-verdict.js","quality-report.js","timeview.js","studio.css","studio.js","poster.js","thermal.js","thermal.css","ocr.js","evidence.js"):
     FILES["/"+name] = (name, "text/css" if name.endswith(".css") else "text/javascript")
 
 
@@ -67,7 +67,7 @@ class API(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length",0))
             op = self.path[5:]
-            limit = {"calibrate":18,"display-match":12,"display-export":32,"display-review":4,"quality-add":28,"project-import":128, "edit":18, "ocr":10}.get(op,2)
+            limit = {"ios-frames-import":34,"calibrate":18,"display-match":12,"display-export":32,"display-review":4,"quality-add":28,"project-import":128, "edit":18, "ocr":10}.get(op,2)
             if not 0 <= length <= limit*1024*1024:
                 raise ValueError("请求超过 %d MiB" % limit)
             body = self.rfile.read(length)
@@ -88,7 +88,7 @@ class API(BaseHTTPRequestHandler):
                 result = True
             else:
                 result = self.server.lab.handle(op,data)
-            if op in ("project-export", "runs-export"):
+            if op in ("project-export", "runs-export", "ios-frames-export"):
                 return self.send(200,result,"application/octet-stream")
             self.send(200,encode(dict(data=result,version=VERSION)).encode())
         except Exception as exc:

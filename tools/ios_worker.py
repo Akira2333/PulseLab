@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
+import importlib.util
 import json
 import logging
 import math
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 from importlib.metadata import version
+from pathlib import Path
 from types import SimpleNamespace
 
 
@@ -30,9 +32,20 @@ def dependencies():
     from pymobiledevice3.services.diagnostics import BatteryInfo, DiagnosticsService
     from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
     from pymobiledevice3.services.dvt.instruments.graphics import Graphics
+    from pymobiledevice3.services.dvt.instruments.device_info import DeviceInfo
+    from pymobiledevice3.services.dvt.instruments.sysmontap import Sysmontap
+    from pymobiledevice3.services.dvt.instruments.process_control import ProcessControl
+    from pymobiledevice3.services.dvt.instruments.network_statistics import NetworkStatistics
     from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel, TunnelProvider
     from pymobiledevice3.remote.tunnel_service import CoreDeviceTunnelProxy
+    # -I intentionally excludes the script directory from sys.path. Load only
+    # our named sibling and never search other writable locations for plugins.
+    spec = importlib.util.spec_from_file_location("ios_metrics", Path(__file__).with_name("ios_metrics.py"))
+    metrics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(metrics)
     return SimpleNamespace(browse=get_mobdev2_lockdowns, connect=create_using_mobdev2,
+                           info=DeviceInfo, sysmon=Sysmontap, control=ProcessControl,
+                           network=NetworkStatistics, metrics=metrics,
                            usb_list=list_devices, usb_connect=create_using_usbmux,
                            decode=BatteryInfo.from_ioregistry, diagnostics=DiagnosticsService,
                            dvt=DvtProvider, graphics=Graphics, tunnel=UserspaceRsdTunnel,
@@ -103,6 +116,12 @@ def number(value):
     return value if type(value) in (int, float) and -1e13 < value < 1e13 and math.isfinite(value) else None
 
 
+BATTERY_RANGES = {
+    "ma": (-30000, 30000), "mv": (2000, 10000), "level": (0, 100),
+    "capacity": (100, 50000), "design": (100, 50000), "temperature": (-30, 100),
+}
+
+
 def battery_payload(api, raw):
     if not isinstance(raw, dict) or not raw:
         return None
@@ -114,10 +133,17 @@ def battery_payload(api, raw):
         if type(value) in (bool, int) and value in (0, 1):
             return bool(value)
         return None
-    return dict(updated=number(raw.get("UpdateTime")), ma=number(info.instant_amperage),
-                mv=number(info.voltage), level=number(info.level), charging=flag("IsCharging"),
-                plugged=flag("ExternalConnected"), capacity=number(info.full_charge_capacity),
-                design=number(info.design_capacity), temperature=number(info.temperature))
+    packet = dict(updated=number(raw.get("UpdateTime")), ma=number(info.instant_amperage),
+                  mv=number(info.voltage), level=number(info.level), charging=flag("IsCharging"),
+                  plugged=flag("ExternalConnected"), capacity=number(info.full_charge_capacity),
+                  design=number(info.design_capacity), temperature=number(info.temperature))
+    # A nonempty registry or UpdateTime alone is not evidence of telemetry.
+    for key, (low, high) in BATTERY_RANGES.items():
+        if packet[key] is not None and not low <= packet[key] <= high:
+            packet[key] = None
+    if any(packet[key] is not None for key in (*BATTERY_RANGES, "charging", "plugged")):
+        return packet
+    return None
 
 
 async def battery_loop(api, client, latest):
@@ -138,8 +164,8 @@ async def battery_loop(api, client, latest):
 
 
 @contextlib.asynccontextmanager
-async def graphics_connection(api, client, address):
-    """Constrain the graphics channel to the chosen device and transport."""
+async def dvt_connection(api, client, address):
+    """Constrain all developer channels to the chosen device and transport."""
     async def provider():
         # Give the DVT tunnel a separate lockdown channel, so it cannot consume
         # a diagnostics response or close the diagnostics session on teardown.
@@ -171,30 +197,28 @@ async def graphics_connection(api, client, address):
             rsd = await asyncio.wait_for(stack.enter_async_context(remote), 10)
         if rsd.udid != client.udid:
             raise ValueError("RSD device mismatch")
-        dvt = await asyncio.wait_for(stack.enter_async_context(api.dvt(rsd)), 8)
-        gfx = await asyncio.wait_for(stack.enter_async_context(api.graphics(dvt)), 6)
-        yield gfx
+        yield await asyncio.wait_for(stack.enter_async_context(api.dvt(rsd)), 8)
 
 
-async def frames_loop(api, client, address, latest):
+async def developer_loop(api, client, address, latest, bundle):
     try:
-        async with graphics_connection(api, client, address) as graphics:
-            # fps() already rejects the incomplete initial report. A real zero is meaningful.
-            stream = graphics.fps()
-            while True:
-                value = number(await asyncio.wait_for(stream.__anext__(), 8))
-                if value is not None and 0 <= value <= 500:
-                    latest.update(fps=value, frame_state="ok", frame_at=time.monotonic())
+        async with dvt_connection(api, client, address) as dvt:
+            await api.metrics.monitor(api, dvt, latest, bundle)
     except Exception:
         latest["frame_state"] = "unavailable"
+        latest["system_state"] = "unavailable"
+        latest["target_state"] = "unavailable"
+    finally:
+        if bundle:
+            api.metrics.set_target(latest, None, "unavailable")
 
 
-async def stream(api, client, address, device, stop):
+async def stream(api, client, address, device, stop, bundle=""):
     latest = dict(frame_state="starting", battery_state="starting")
     start = time.monotonic()
     channels = {
         "battery": lambda: battery_loop(api, client, latest),
-        "frame": lambda: frames_loop(api, client, address, latest),
+        "frame": lambda: developer_loop(api, client, address, latest, bundle),
     }
     tasks = {key: asyncio.create_task(connect()) for key, connect in channels.items()}
     attempts = dict.fromkeys(channels, 0)
@@ -215,9 +239,15 @@ async def stream(api, client, address, device, stop):
             battery = latest.pop("battery", None)
             fresh_frame = fa <= 2.5 and latest["frame_state"] == "ok"
             fresh_battery = ba <= 2.5 and latest["battery_state"] == "ok"
-            if not fresh_frame and not fresh_battery and (
-                    all(t.done() for t in tasks.values()) or min(fa, ba) > 42):
-                emit("error", reason="lost" if "frame_at" in latest or "battery_at" in latest else "no_channels")
+            ra = now - latest.get("resource_at", start)
+            received = any(k in latest for k in ("frame_at", "battery_at", "resource_at"))
+            fresh_resource = "resource_at" in latest and ra <= 2.5
+            # Both channels can fail in the same tick. Keep waiting through the
+            # backoff until all retries finish, bounded by the no-data deadline.
+            exhausted = all(task.done() and attempts[key] >= 3 for key, task in tasks.items())
+            if not (fresh_frame or fresh_battery or fresh_resource) and (
+                    exhausted or min(fa, ba, ra) > 42):
+                emit("error", reason="lost" if received else "no_channels")
                 return
             # Keep a live channel independent. Retry only the lost service, with a bound.
             for key, task in tasks.items():
@@ -226,9 +256,11 @@ async def stream(api, client, address, device, stop):
                     retry_at[key] = now + 2 ** (attempts[key] + 1)
                     latest[key + "_state"] = "starting"
                     tasks[key] = asyncio.create_task(channels[key]())
-            if "frame_at" not in latest and "battery_at" not in latest:
+            if not received:
                 continue
             emit("sample", at=round(now-start, 3), fps=value if fresh_frame else None,
+                 resources=api.metrics.take(latest, start, now),
+                 system_state=latest.get("system_state"), target_state=latest.get("target_state"),
                  frame_state=latest["frame_state"], battery_state=latest["battery_state"],
                  battery=battery if fresh_battery else None,
                  frame_rx=round(now-start-fa, 3) if value is not None and fresh_frame else None,
@@ -239,7 +271,7 @@ async def stream(api, client, address, device, stop):
         await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
-async def run(device, api, transport="wifi"):
+async def run(device, api, transport="wifi", bundle=""):
     if device is None:
         await asyncio.wait_for(scan(api, transport), 22)
         return
@@ -258,7 +290,7 @@ async def run(device, api, transport="wifi"):
         async with client:
             info = device_info(client)
             if info and info["id"] == device:
-                await stream(api, client, address, info, stop)
+                await stream(api, client, address, info, stop, bundle)
                 return
     emit("error", reason="usb_offline" if transport == "usb" else "offline")
 
@@ -268,7 +300,11 @@ def main():
     parser.add_argument("action", choices=["check", "scan", "stream"])
     parser.add_argument("device", nargs="?")
     parser.add_argument("--transport", choices=["wifi", "usb"], default="wifi")
+    parser.add_argument("--bundle-id", default="")
     args = parser.parse_args()
+    if args.bundle_id and (args.action != "stream" or len(args.bundle_id) > 255 or
+                           not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*", args.bundle_id)):
+        parser.error("invalid bundle identifier")
     if args.action == "stream" and not re.fullmatch("ios-[0-9a-f]{16}", args.device or ""):
         parser.error("select a discovered device")
     logging.disable(logging.CRITICAL)
@@ -281,7 +317,7 @@ def main():
         emit("ready", package=REQUIRED, python=".".join(map(str, sys.version_info[:3])))
         return 0
     try:
-        asyncio.run(run(args.device if args.action == "stream" else None, api, args.transport))
+        asyncio.run(run(args.device if args.action == "stream" else None, api, args.transport, args.bundle_id))
     except (BrokenPipeError, KeyboardInterrupt):
         return 1
     except asyncio.TimeoutError:

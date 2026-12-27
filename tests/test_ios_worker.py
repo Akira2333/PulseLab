@@ -36,6 +36,24 @@ class Client:
         self.closed = True
 
 
+class TickClock:
+    """Advance the worker clock independently of the real asyncio scheduler."""
+    def __init__(self):
+        self.now = 0
+        self.stopped = False
+
+    def monotonic(self):
+        return self.now
+
+    def is_set(self):
+        return self.stopped
+
+    async def wait(self):
+        await asyncio.sleep(0)
+        self.now += 1
+        raise asyncio.TimeoutError
+
+
 class WirelessPath(unittest.IsolatedAsyncioTestCase):
     async def test_scan_emits_only_paired_supported_hashes(self):
         clients=[Client(),Client(),Client("other","AppleTV"),Client("unpaired"),Client("tablet","iPad")]
@@ -102,12 +120,12 @@ class WirelessPath(unittest.IsolatedAsyncioTestCase):
                                     tunnel=tunnel,dvt=dvt,graphics=graphics)
                 if mode in ("mismatch","unpaired"):
                     with self.assertRaises((ValueError,OSError)):
-                        async with worker.graphics_connection(api,client,"selected-address"):
+                        async with worker.dvt_connection(api,client,"selected-address"):
                             self.fail("wrong target")
                     self.assertNotIn("dvt",[x[0] for x in calls])
                 else:
-                    async with worker.graphics_connection(api,client,"selected-address") as stream:
-                        self.assertEqual(stream,"graphics")
+                    async with worker.dvt_connection(api,client,"selected-address") as stream:
+                        self.assertEqual(stream,"DVT")
                 self.assertEqual(calls[0],("connect",dict(hostname="selected-address",udid=client.udid,timeout=4)))
                 if mode in ("remote","unpaired"):
                     self.assertIn(("remote",dict(serial=client.udid,remotepairing=True,autopair=False)),calls)
@@ -118,15 +136,62 @@ class WirelessPath(unittest.IsolatedAsyncioTestCase):
         client=Client()
         client.product_version="17.3.1"
         with self.assertRaisesRegex(RuntimeError,"unsupported"):
-            async with worker.graphics_connection(None,client,"unavailable"):
+            async with worker.dvt_connection(None,client,"unavailable"):
                 self.fail("Unsupported OS")
 
-    async def test_failure_of_both_channels_ends_stream(self):
-        latest=SimpleNamespace()
-        with patch.object(worker,"emit") as emit:
-            await asyncio.wait_for(worker.stream(latest,Client(),"local",{},asyncio.Event()),3)
-        self.assertEqual([x.args[0] for x in emit.call_args_list],["connected","error"])
-        self.assertEqual(emit.call_args.kwargs["reason"],"no_channels")
+    async def test_failure_of_both_channels_ends_stream_after_all_retries(self):
+        clock = TickClock()
+        with (patch.object(worker, "emit") as emit, patch.object(worker, "time", clock),
+              patch.object(worker, "battery_loop", return_value=None) as battery,
+              patch.object(worker, "developer_loop", return_value=None) as developer):
+            await asyncio.wait_for(worker.stream(SimpleNamespace(), Client(), "local", {}, clock), 3)
+        self.assertEqual((battery.await_count, developer.await_count), (4, 4))
+        self.assertEqual([x.args[0] for x in emit.call_args_list], ["connected", "error"])
+        self.assertEqual(emit.call_args.kwargs["reason"], "no_channels")
+        self.assertLessEqual(clock.now, 43)
+
+    async def test_both_channels_can_recover_during_backoff(self):
+        clock = TickClock()
+        attempts = []
+        packets = []
+        def emit(kind, **fields):
+            packets.append((kind, fields))
+            if kind == "sample":
+                clock.stopped = True
+        async def developer(api, client, address, latest, bundle):
+            attempts.append(clock.now)
+            if len(attempts) == 2:
+                latest.update(fps=60, frame_at=clock.now, frame_state="ok")
+        api = SimpleNamespace(metrics=SimpleNamespace(take=lambda *_: {}))
+        with (patch.object(worker, "emit", emit), patch.object(worker, "time", clock),
+              patch.object(worker, "battery_loop", return_value=None),
+              patch.object(worker, "developer_loop", developer)):
+            await asyncio.wait_for(worker.stream(api, Client(), "local", {}, clock), 3)
+        self.assertEqual([kind for kind, _ in packets], ["connected", "sample"])
+        self.assertEqual(packets[-1][1]["fps"], 60)
+        self.assertEqual(len(attempts), 2)
+
+    async def test_hung_channels_end_at_no_data_deadline(self):
+        clock = TickClock()
+        async def hang(*_):
+            await asyncio.sleep(60)
+        with (patch.object(worker, "emit") as emit, patch.object(worker, "time", clock),
+              patch.object(worker, "battery_loop", hang), patch.object(worker, "developer_loop", hang)):
+            await asyncio.wait_for(worker.stream(SimpleNamespace(), Client(), "local", {}, clock), 3)
+        self.assertEqual(emit.call_args.kwargs["reason"], "no_channels")
+        self.assertEqual(clock.now, 43)
+
+    async def test_unknown_registry_and_timestamp_alone_are_not_measurements(self):
+        info = SimpleNamespace(instant_amperage=None, voltage=None, level=None, full_charge_capacity=None,
+                               design_capacity=None, temperature=None)
+        api = SimpleNamespace(decode=lambda raw: info)
+        for raw in ({"Unknown": 5}, {"UpdateTime": 123}, {"IsCharging": "no"}):
+            self.assertIsNone(worker.battery_payload(api, raw))
+        info.voltage = -1
+        self.assertIsNone(worker.battery_payload(api, {"Voltage": -1}))
+        self.assertIs(worker.battery_payload(api, {"IsCharging": 0})["charging"], False)
+        info.level = 0
+        self.assertEqual(worker.battery_payload(api, {"CurrentCapacity": 0})["level"], 0)
 
     async def test_battery_boolean_and_unsigned_encoding_preserve_unknowns(self):
         info=SimpleNamespace(instant_amperage=2**64-700,voltage=3900,level=64,full_charge_capacity=None,
@@ -201,11 +266,11 @@ class USBPath(unittest.IsolatedAsyncioTestCase):
                 api = SimpleNamespace(usb_connect=connect, proxy=proxy, provider=lambda *a:a,
                                       tunnel=tunnel, dvt=service, graphics=service)
                 if mode == "ok":
-                    async with worker.graphics_connection(api, first, None) as graphics:
+                    async with worker.dvt_connection(api, first, None) as graphics:
                         self.assertEqual(graphics, "graphics")
                 else:
                     with self.assertRaises((ValueError, OSError)):
-                        async with worker.graphics_connection(api, first, None):
+                        async with worker.dvt_connection(api, first, None):
                             self.fail("unexpected transport fallback")
                 self.assertEqual(calls, [("tunnel", ["autopair", "provider_factory"]),
                                          dict(serial=first.udid, connection_type="USB", autopair=False)])

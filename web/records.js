@@ -26,6 +26,7 @@ window.RecordDesk=(()=>{
   const flags=[];
   if(r.open)flags.push('<span class="running"><span class="led"></span>采集中</span>');
   if(r.imported)flags.push('导入');
+  if(r.frame_source==='external')flags.push('外部逐帧');
   if(r.has_simulated)flags.push('<span class="simulated">模拟补点</span>');
   if(r.splice_count)flags.push('拼接');
   return flags.map(value=>'<span>'+value+'</span>').join('')

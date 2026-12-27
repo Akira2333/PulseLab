@@ -1,11 +1,32 @@
 """iOS whole-screen sampling. Device power-source changes run on a slower clock than FPS."""
 import math
+import re
 
 
 # A sustained absence of updates is missing evidence, never a license to extrapolate.
 MAX_UPDATE_GAP = 65.0
 LINKS = {"usb": "iOS USB", "wifi": "iOS Wi-Fi"}
 _TRANSPORTS = {name: key for key, name in LINKS.items()}
+
+
+RESOURCE_LIMITS = {
+    "cpu_pct": 100, "gpu_pct": 100, "gpu_renderer_pct": 100, "gpu_tiler_pct": 100,
+    "mem_mb": 1e6, "mem_total_mb": 1e6,
+    "ios_free_mb": 1e6, "rx_kbs": 1e8, "tx_kbs": 1e8,
+}
+TARGET_LIMITS = {"app_cpu_pct": 6400, "ios_footprint_mb": 1e6, "app_rss_mb": 1e6,
+                 "ios_app_rx_kbs": 1e8, "ios_app_tx_kbs": 1e8,
+                 "ios_read_kbs": 1e8, "ios_write_kbs": 1e8,
+                 "ios_app_rx_pps": 1e8, "ios_app_tx_pps": 1e8}
+
+
+ALL_RESOURCE_LIMITS = RESOURCE_LIMITS | TARGET_LIMITS
+
+
+def valid_bundle_id(value):
+    """An optional Apple target. Its process metrics do not scope screen FPS."""
+    return isinstance(value, str) and len(value) <= 255 and (
+        not value or re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*", value) is not None)
 
 
 def transport(point):
@@ -49,7 +70,7 @@ class IOSPower:
             self.transport = None
         self.seen = True
         t, epoch = p.get("t"), p.get("ios_power_epoch")
-        if (connection == "usb" or not within(t, 0, 1e9) or not within(epoch, 0, 1e9)
+        if (connection != "wifi" or not within(t, 0, 1e9) or not within(epoch, 0, 1e9)
                 or p.get("is_foreground") is not True or p.get("simulated")
                 or p.get("charging") is not False or p.get("plugged") is not False
                 or p.get("battery_simulated") or p.get("error")):

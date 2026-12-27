@@ -5,7 +5,7 @@ import re
 import sqlite3
 import time
 
-from . import projects, quality
+from . import presentations, projects, quality
 from .ios_energy import scope_fields, transport
 
 
@@ -31,11 +31,11 @@ class Store:
                 CREATE INDEX IF NOT EXISTS marks_by_run ON marks(run,t);
             """ + projects.SCHEMA + quality.SCHEMA)
             quality.migrate(con)
-            # Pre-0.12 summaries used different frame accounting. Refresh only derived data.
+            # Refresh derived data when upgrading. Never rewrite original samples.
             pending = con.execute(
                 "SELECT id FROM runs WHERE stats IS NULL OR instr(stats, ?) = 0 "
                 "OR (instr(stats, ?) > 0 AND instr(stats, ?) = 0)",
-                ('"sample_coverage":', '"ios_screen":true', '"ios_transport":'),
+                ('"sample_low_1_fps":', '"ios_screen":true', '"ios_transport":'),
             ).fetchall()
         for row in pending:
             self.finish(row[0])
@@ -55,7 +55,7 @@ class Store:
             rid = con.execute("INSERT INTO runs VALUES(NULL,?,?,?,?,?,?,?,NULL)",
                               (name,model,unit,package,time.time(),interval,int(demo))).lastrowid
             con.execute("INSERT INTO config VALUES(?,?,?)",(rid,encode(profile or {}),"{}"))
-            if profile and not demo:
+            if profile and not demo and not re.fullmatch(r"ios-[0-9a-f]{16}", unit or ""):
                 con.execute("INSERT OR REPLACE INTO settings VALUES('last_profile',?)",(encode(profile),))
             return rid
 
@@ -99,6 +99,8 @@ class Store:
             meta = self.unpack(run)
             if with_points:
                 meta.update({k:view[k] for k in projects.VIEW_FIELDS})
+                if meta.get("frame_source") == "external":
+                    context["_ios_frames"] = presentations.load(con, rid)
             return meta,context,view["points"] if with_points else None
 
     @staticmethod
@@ -139,7 +141,9 @@ class Store:
             row = con.execute("SELECT interval FROM runs WHERE id=?",(rid,)).fetchone()
             if not row:
                 raise ValueError("找不到会话")
-            s = projects.summary(projects.read_view(con,rid,interval=row[0]),row[0])
+            settings = projects.saved_profile(con, rid)
+            s = projects.summary(projects.read_view(con,rid,interval=row[0]),row[0],settings)
+            presentations.overlay(s, presentations.load(con,rid), projects.profile(settings))
             con.execute("UPDATE runs SET stats=? WHERE id=?", (encode(s),rid))
 
     # Older databases and growing recordings have no cached display end yet.

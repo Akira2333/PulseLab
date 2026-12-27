@@ -28,14 +28,14 @@ class LocalAPI:
         return self.request(op, body)
 
     def request(self, op, body):
-        client = http.client.HTTPConnection("127.0.0.1", self.port, timeout=150 if op in ("install", "runs-export", "project-export") else 30)
+        client = http.client.HTTPConnection("127.0.0.1", self.port, timeout=150 if op in ("install", "runs-export", "project-export", "ios-frames-import", "ios-frames-export") else 30)
         try:
             client.request("POST", "/api/" + op, body, {
                 "Host": "127.0.0.1:%d" % self.port,
                 "Content-Type": "application/json",
                 "Authorization": "Bearer " + self.token})
             response = client.getresponse()
-            if response.status == 200 and op in ("project-export", "runs-export"):
+            if response.status == 200 and op in ("project-export", "runs-export", "ios-frames-export"):
                 return response.read()
             result = json.loads(response.read())
             if response.status != 200:

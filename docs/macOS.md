@@ -17,7 +17,7 @@ bash tools/ios_setup.sh --check
 
 ## 跨平台对比
 
-分别启动一组 Android 测试和一组 iOS 测试，使用相同场景和时长，再到测试记录中勾选两条进行对比。可以同时运行 Android 与一台 iOS，也可以分开测试后导入完整工程。曲线以各自测试起点对齐，起点之间没有硬件时钟同步。Android 的前台图层 FPS 和 iOS 整屏合成 FPS 适合检查趋势，无法直接作为同一游戏的渲染性能排名。iOS 不提供 Android 逐帧卡顿数据。
+分别启动一组 Android 测试和一组 iOS 测试，使用相同场景和时长，再到测试记录中勾选两条进行对比。可以同时运行 Android 与一台 iOS，也可以分开测试后导入完整工程。曲线以各自测试起点对齐，起点之间没有硬件时钟同步。Android 的前台图层 FPS 和 iOS 整屏合成 FPS 适合检查趋势，无法直接作为同一游戏的渲染性能排名。iOS 的免安装通道没有逐帧间隔。若有同场独立采集的真实帧时间，可在「区间分析」绑定 CSV。详见[统计与资源对比](帧率与资源对比.md)和[自研应用 Metal 示例](../examples/apple-presentations/README.md)。
 
 Mac 使用 Vision 离线识别温度文字。请核对识别结果。MK550T 的原厂 Windows SDK 仅在 Windows 上使用，Mac 可手填亮度。
 

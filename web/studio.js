@@ -126,7 +126,8 @@ window.Studio=(()=>{
   $('paperEmpty').textContent=text;$('paperEmpty').hidden=false
  }
  function cutState(){
-  const d=current(),enabled=d&&!cutting&&!meta().open;
+  const bound=meta().frame_source==='external';
+  const d=current(),enabled=d&&!cutting&&!meta().open&&!bound;
   const sel=inspection.selection();
   const any=points.some(p=>p.t>=sel.start&&p.t<=sel.end);
   const allSelected=any&&sel.selected&&points[0].t>=sel.start&&last().t<=sel.end;
@@ -135,15 +136,18 @@ window.Studio=(()=>{
   $('uncut').disabled=!enabled||!d.can_undo;
   $('recut').disabled=!enabled||!d.can_redo;
   $('uncutAll').disabled=!enabled||!(d.exclusions.length||d.splice_count||d.simulate_count);
-  for(const id of ['reportCsv','reportHtml','reportJson'])$(id).disabled=cutting||sel.drafting||!any;
+  const hasFrames=bound&&sel.hasIntervals;
+  $('reportCsv').disabled=cutting||sel.drafting||!any;
+  $('frameSelectionData').disabled=cutting||sel.drafting||!hasFrames;
+  for(const id of ['reportHtml','reportJson'])$(id).disabled=cutting||sel.drafting||!(any||hasFrames);
   $('fromInspect').disabled=cutting;
   $('cutCount').dataset.simulation=String(!!d?.has_simulated);
-  $('cutCount').textContent=meta().open?'停止采集后可编辑':cutting?'正在更新时间轴…':
+  $('cutCount').textContent=bound?'编辑前请移除逐帧绑定':meta().open?'停止采集后可编辑':cutting?'正在更新时间轴…':
    sel.drafting?'点「选取」应用输入的时间范围':allSelected?'请至少保留一个采样点':sel.selected&&!any?'选区内没有样本，请调整或双击查看全程':d?.exclusions.length?info+' · 点「全部恢复」后可重新框选处理':info||''
  }
  function chooseCut(){
   const d=current(),{start,end,selected}=inspection.selection();
-  if(!d||cutting||meta().open||!selected)return;
+  if(!d||cutting||meta().open||meta().frame_source==='external'||!selected)return;
   const chosen=points.filter(p=>p.t>=start&&p.t<=end);
   if(!chosen.length||points.length===chosen.length)throw Error('请选中一段数据，并至少保留一个采样点');
   const support=points.filter(p=>(p.t<start||p.t>end)&&!p.simulated&&!p.battery_simulated&&!p.error).length;

@@ -12,7 +12,9 @@ import time
 
 from .analysis import battery_power
 from .host import default_home, platform_name
-from .ios_energy import LINKS, MAX_UPDATE_GAP, coherent, within
+from .insights import profile
+from .ios_energy import (ALL_RESOURCE_LIMITS, LINKS, MAX_UPDATE_GAP, RESOURCE_LIMITS,
+                         TARGET_LIMITS, coherent, valid_bundle_id, within)
 
 
 PLATFORM = platform_name()
@@ -25,7 +27,7 @@ ERRORS = {
     "usb": f"iOS USB 服务不可用，请检查数据线和{MANAGER}是否识别设备",
     "usb_offline": f"未找到已信任的 USB 设备。请用数据线连接，在{MANAGER}和解锁的设备上确认信任",
     "lost": "iOS 连接已中断，采集已结束。请解锁后重新查找设备",
-    "no_channels": "未取得电池或图形数据，请检查配对、开发者模式、开发者映像和系统兼容性",
+    "no_channels": "未取得电池、图形或系统资源数据，请检查配对、开发者模式、开发者映像和系统兼容性",
     "timeout": "iOS 服务响应超时，请检查配对、手机锁屏和连接状态",
     "protocol": "iOS 采集组件返回的数据无效，请检查安装或版本",
 }
@@ -37,6 +39,17 @@ USB_NOTE = "USB 连接不统计放电功率，测功耗请改用 Wi-Fi 并断开
 NOTE = "Core Animation 整屏统计，非游戏原生帧率，无逐帧时间戳"
 
 
+def _settings(options):
+    if options is None:
+        return None
+    if not isinstance(options, dict) or set(options) - {"target_fps", "fps_floor"}:
+        raise ValueError("iOS 仅支持目标帧率和低帧阈值")
+    target = options.get("target_fps", 60)
+    if type(target) is not int:
+        raise ValueError("目标帧率应为整数")
+    return profile({"fps_floor": min(50, target), **options})
+
+
 def _known(value, lo, hi):
     return value if within(value, lo, hi) else None
 
@@ -45,10 +58,25 @@ def _flag(value):
     return value if type(value) is bool else None
 
 
+def _usable_battery(packet):
+    if not isinstance(packet, dict):
+        return False
+    if any(_flag(packet.get(key)) is not None for key in ("plugged", "charging")):
+        return True
+    return any(within(packet.get(key), low, high) for key, low, high in (
+        ("ma", -30000, 30000), ("mv", 2000, 10000), ("level", 0, 100),
+        ("temperature", -30, 100), ("capacity", 100, 50000), ("design", 100, 50000)))
+
+
 class SampleBuilder:
     """Accept one worker tick, validate wire units and distinguish fresh values from polls."""
-    def __init__(self, transport="wifi"):
+    def __init__(self, transport="wifi", bundle_id=""):
         self.transport = transport
+        self.bundle_id = bundle_id
+        self.limits = ALL_RESOURCE_LIMITS if bundle_id else RESOURCE_LIMITS
+        self.seen = {}
+        self.resources = {}
+        self.resource_status = ""
         self.clock = -1.
         self.last_update = self.last_seen_at = None
         self.last_battery = self.last_frame = None
@@ -84,10 +112,11 @@ class SampleBuilder:
 
         packet = event.get("battery")
         rx = _known(event.get("battery_rx"), max(0, t - 2.5), t)
-        if isinstance(packet, dict) and rx is not None and (self.last_battery is None or rx > self.last_battery):
+        usable = _usable_battery(packet)
+        if usable and rx is not None and (self.last_battery is None or rx > self.last_battery):
             self.last_battery = rx
             self._battery(p, packet, rx)
-        elif event.get("battery_state") in ("unavailable", "missing"):
+        elif event.get("battery_state") in ("unavailable", "missing") or (packet is not None and not usable):
             self.power_status = "未开放电池诊断，功耗不可用"
             self.epoch += 1
         elif self.last_battery is None or t - self.last_battery > 2.5:
@@ -98,7 +127,9 @@ class SampleBuilder:
             # Copy only the cable state, never a previous power, voltage or FPS value.
             p["charging"], p["plugged"] = self.last_supply
         p["ios_power_epoch"] = self.epoch
-        p["is_foreground"] = fps is not None or "ios_battery_rx_s" in p
+        self._resources(event, t)
+        p.update(self.resources)
+        p["is_foreground"] = fps is not None or "ios_battery_rx_s" in p or bool(self.resources)
         if not p["is_foreground"]:
             p["error"] = "iOS 本周期未返回有效数据"
         if self.last_seen_at is not None:
@@ -111,6 +142,38 @@ class SampleBuilder:
             self.power_status = USB_NOTE
             p["plugged"] = True
         return p
+
+    def _resources(self, event, t):
+        # DVT samples arrive on separate clocks. Never retain a repeated, stale or
+        # future reading, or carry a target-only field into a system-only run.
+        self.resources = {}
+        packet = event.get("resources")
+        if isinstance(packet, dict):
+            available = (RESOURCE_LIMITS if event.get("target_state") in ("absent", "unavailable")
+                         else self.limits)
+            for key, maximum in available.items():
+                pair = packet.get(key)
+                if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                    continue
+                value, rx = pair
+                if (within(value, 0, maximum) and within(rx, max(0, t - 2.5), t)
+                        and rx > self.seen.get(key, -1)):
+                    self.seen[key] = rx
+                    self.resources[key] = value
+        if self.bundle_id and event.get("target_state") == "absent":
+            self.resource_status = "目标应用未运行，请手动打开后等待采样"
+        elif self.bundle_id and event.get("target_state") == "unavailable":
+            self.resource_status = "无法读取目标进程，请检查开发者服务"
+        elif self.resources.keys() & TARGET_LIMITS.keys():
+            self.resource_status = "已收到目标进程读数 · 帧率仍为整屏"
+        elif event.get("system_state") == "unavailable":
+            self.resource_status = "系统资源服务不可用"
+        elif self.bundle_id:
+            self.resource_status = "等待目标进程读数"
+        elif self.resources:
+            self.resource_status = "已收到系统读数"
+        else:
+            self.resource_status = "等待系统读数"
 
     def _battery(self, p, b, rx):
         plugged = True if self.transport == "usb" else _flag(b.get("plugged"))
@@ -233,10 +296,12 @@ def _pump(pipe, packets, stop):
             pass
 
 
-def _events(python, script, stop, device, transport="wifi"):
+def _events(python, script, stop, device, transport="wifi", bundle_id=""):
     args = [str(python), "-I", "-B", "-X", "utf8", "-u", str(script)]
     args += ["stream", device] if device else ["scan"]
     args += ["--transport", transport]
+    if bundle_id:
+        args.append("--bundle-id=" + bundle_id)
     env = {k:v for k,v in os.environ.items() if not (k.startswith("_PYI_") or k.startswith("PULSELAB_"))}
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           cwd=str(script.parent), env=env,
@@ -292,7 +357,9 @@ class IOSMonitor:
     def _clear(self):
         self.fps = self.power = self.level = self.age = None
         self.received_at = None
-        self.frame_status = self.power_status = ""
+        self.frame_status = self.power_status = self.resource_status = ""
+        self.resources = {}
+        self.bundle_id = ""
 
     def state(self):
         with self.lock:
@@ -300,7 +367,9 @@ class IOSMonitor:
             installed = bool(script and python and python.is_file())
             stale = self.received_at is not None and time.monotonic() - self.received_at > 2.5
             return dict(enabled=self.enabled, installed=installed, busy=self.thread is not None,
-                        transport=self.transport, platform=PLATFORM,
+                        transport=self.transport, platform=PLATFORM, bundle_id=self.bundle_id,
+                        resources={} if stale else self.resources,
+                        resource_status="等待系统读数" if stale else self.resource_status,
                         devices=list(self.devices.values()), id=self.rid, device=self.device,
                         stopping=self.stop.is_set() and self.thread is not None,
                         fps=None if stale else self.fps, power_w=None if stale else self.power,
@@ -331,6 +400,10 @@ class IOSMonitor:
             if op == "ios-start":
                 key = d.get("device")
                 name = d.get("name", "")
+                bundle_id = d.get("bundle_id", "")
+                if not valid_bundle_id(bundle_id):
+                    raise ValueError("请输入有效的 iOS Bundle ID，或留空仅采集整机")
+                settings = _settings(d.get("profile"))
                 if not isinstance(key, str) or key not in self.devices:
                     raise ValueError("请先查找并选择已配对的 iOS 设备")
                 from .projects import _text
@@ -342,7 +415,7 @@ class IOSMonitor:
                     raise ValueError("连接方式已变更，请重新查找 iOS 设备")
                 default_name = "USB 测试" if transport == "usb" else "无线测试"
                 self.rid = self.store.start("[iOS 整屏] " + (name.strip() or default_name),
-                                            device["model"], key, "", 1)
+                                            device["model"], key, bundle_id, 1, profile=settings)
                 self.device = key
             else:
                 self.devices = {}
@@ -351,6 +424,8 @@ class IOSMonitor:
             self.error = ""
             self._clear()
             if device:
+                self.bundle_id = bundle_id
+                self.resource_status = "等待系统读数"
                 self.frame_status = NO_FPS
                 self.power_status = USB_NOTE if transport == "usb" else NO_POWER
             self.thread = threading.Thread(target=self._collect, args=(python,script,device), daemon=True)
@@ -366,12 +441,14 @@ class IOSMonitor:
 
     def _collect(self, python, script, device):
         rid = self.rid
-        builder = SampleBuilder(self.transport)
+        builder = SampleBuilder(self.transport, self.bundle_id)
         seq = 0
         connected = False
         problem = ""
         try:
-            with contextlib.closing(_events(python, script, self.stop, self.device, self.transport)) as stream:
+            target = {"bundle_id": self.bundle_id} if self.bundle_id else {}
+            events = _events(python, script, self.stop, self.device, self.transport, **target)
+            with contextlib.closing(events) as stream:
                 for event in stream:
                     if self.stop.is_set():
                         break
@@ -400,6 +477,8 @@ class IOSMonitor:
                             self.age = p.get("ios_battery_age_s")
                             self.frame_status = builder.frame_status
                             self.power_status = builder.power_status
+                            self.resource_status = builder.resource_status
+                            self.resources = builder.resources
                     else:
                         raise ValueError(ERRORS["protocol"])
             if not device and not self.devices:

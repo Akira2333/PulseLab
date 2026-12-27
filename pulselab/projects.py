@@ -10,10 +10,12 @@ import math
 import secrets
 from functools import lru_cache
 
+from . import presentations
 from .adb import check_package
-from .analysis import battery_power, bounded, numeric, summarize
+from .analysis import battery_power, bounded, numeric
 from .design import _DANGEROUS, _key, _text, encode, require, validate_design
-from .insights import profile
+from .insights import measures, profile
+from .ios_energy import ALL_RESOURCE_LIMITS, TARGET_LIMITS, transport, valid_bundle_id
 
 MAX_PROJECT = 128 * 1024 * 1024
 MAX_HISTORY = 1024
@@ -33,7 +35,7 @@ CREATE TABLE IF NOT EXISTS projects(
     history TEXT NOT NULL DEFAULT '[]', cursor INTEGER NOT NULL DEFAULT 0,
     design TEXT NOT NULL DEFAULT '{}', imported INTEGER NOT NULL DEFAULT 0
 );
-"""
+""" + presentations.SCHEMA
 
 
 def _row(con, rid):
@@ -186,8 +188,14 @@ def _replay(points, marks, history, cursor, interval, *, verify_redo=False):
     return view
 
 
-def summary(view, interval):
-    result = summarize(view["points"],interval)
+def saved_profile(con, rid):
+    row = con.execute("SELECT profile FROM config WHERE run=?", (rid,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def summary(view, interval, settings=None):
+    points = view["points"]
+    result = measures(points if isinstance(points, list) else list(points), profile(settings), interval)
     result.update({key:view[key] for key in VIEW_FIELDS})
     if view["exclusions"]:
         result["exclusions"] = view["exclusions"]
@@ -331,6 +339,8 @@ def edit(store, rid, params):
                         (encode(state["design"]),rid))
         else:
             require(run["stats"] is not None, "请先停止采集再编辑区间")
+            require(not con.execute("SELECT 1 FROM ios_frames WHERE run=?", (rid,)).fetchone(),
+                    "请先移除外部逐帧数据再编辑时间轴")
             history, cursor = state["history"], state["cursor"]
             if action in ("exclude","restore"):
                 cmd = {"action":action}
@@ -366,7 +376,7 @@ def edit(store, rid, params):
             else:
                 # Edits are recorded against the current display but replayed from immutable originals.
                 view = _replay(list(_stream_points(con,rid,())),[],history,cursor,run["interval"])
-            stats = summary(view,run["interval"])
+            stats = summary(view,run["interval"],saved_profile(con,rid))
             require(stats["samples"]>0, "至少保留一个采样点")
             state.update(history=history,cursor=cursor)
             con.execute("UPDATE projects SET revision=revision+1,history=?,cursor=? WHERE run=?",
@@ -427,31 +437,34 @@ def _validate_point(p, i, last_time):
         require(type(p["ios_sample"]) is int and p["ios_sample"]==1 and
                 type(p.get("ios_power_epoch")) is int and bounded(p["ios_power_epoch"],0,1e9),
                 "iOS 采样标记或供电周期无效")
+        require(transport(p) in ("usb", "wifi"), "iOS 连接方式无效")
         require(not p.get("frame_intervals_ms") and all(p.get(k) is None for k in
                 ("frame_ms","frame_p95_ms","frame_p99_ms","frame_max_ms","p99_ms","low_1_fps",
                  "sf_frames","sf_elapsed_s","sf_layer","gfx_fps","frames_per_j",
                  "mj_per_frame","jank","big_jank")) and
                 (p.get("fps") is None or bounded(p["fps"],0,500)),
                 "iOS 整屏统计不含逐帧数据或单位帧能耗")
+        for key, maximum in ALL_RESOURCE_LIMITS.items():
+            require(p.get(key) is None or bounded(p[key], 0, maximum), "iOS 资源采样超出合理范围")
         if p.get("power_w") is not None:
             require(p.get("plugged") is False and bounded(p.get("ios_battery_updated_s"),1,1e12)
                     and p["power_w"]==battery_power(p),"iOS 放电样本缺少可信来源")
 
 
 def _validate(file):
-    require(type(file) is dict and set(file)=={"format","version","run","profile","hardware",
-            "marks","samples","history","cursor","design"},"工程字段不完整或含未知字段")
+    fields = {"format","version","run","profile","hardware","marks","samples","history","cursor","design"}
+    require(type(file) is dict and set(file) in (fields, fields | {"ios_frames"}),
+            "工程字段不完整或含未知字段")
+    history_version = _history_version(file["history"],file["cursor"])
     require(file["format"]==FORMAT and type(file["version"]) is int and
-            file["version"]==_history_version(file["history"],file["cursor"]),
+            file["version"]==(3 if "ios_frames" in file else history_version),
             "不支持该工程文件版本")
     meta = file["run"]
     require(type(meta) is dict and set(meta)==COLUMNS, "会话信息字段无效")
     _text(meta["name"],80,False)
     _text(meta["model"],255,False)
     _text(meta["unit"],255,False)
-    if meta["package"]!="":
-        check_package(meta["package"])
-        require(meta["package"].lower() not in _DANGEROUS, "应用包名包含保留字段")
+    # Validate the target once the sample source has been verified below.
     require(type(meta["demo"]) is int and meta["demo"] in (0,1)
             and type(meta["interval"]) in (int,float) and meta["interval"] in (1,2,3,5)
             and bounded(meta["started"],0,32503680000),"会话时间、采样周期或来源标记不正确")
@@ -475,14 +488,30 @@ def _validate(file):
         require(p.get("ios_sample")==points[0].get("ios_sample"),"不可混用 iOS 整屏和其他来源")
         if p.get("ios_sample") == 1:
             require(p.get("link") == points[0].get("link"), "同一 iOS 会话不可混用连接方式")
+            if not meta["package"]:
+                require(all(p.get(k) is None for k in TARGET_LIMITS), "iOS 应用资源读数缺少目标标识")
         times.append(p["t"])
+    if meta["package"] != "":
+        ios = (points[0].get("ios_sample") == 1 if points
+               else meta["unit"].startswith("ios-"))
+        if ios:
+            require(valid_bundle_id(meta["package"]), "iOS 应用标识无效")
+        else:
+            check_package(meta["package"])
+        require(meta["package"].lower() not in _DANGEROUS, "应用包名包含保留字段")
     marks = file["marks"]
     require(type(marks) is list and len(marks)<=MAX_MARKS,"标记数量超过限制")
     for mark in marks:
         require(type(mark) is dict and set(mark)=={"t","label"} and times
                 and bounded(mark["t"],0,times[-1]), "场景标记时间无效")
         _text(mark["label"],80,False)
-    return _replay(points,marks,file["history"],file["cursor"],meta["interval"],verify_redo=True)
+    view = _replay(points,marks,file["history"],file["cursor"],meta["interval"],verify_redo=True)
+    if "ios_frames" in file:
+        require(not meta["demo"] and points and points[0].get("ios_sample")==1 and
+                not view["exclusions"] and not view["splice_count"] and not view["has_simulated"],
+                "外部逐帧数据只能与原始 iOS 实测时间轴关联")
+        presentations.validate(file["ios_frames"],points[-1]["t"])
+    return view
 
 
 def _digest(file):
@@ -508,6 +537,9 @@ def export_snapshot(con, rid):
                 hardware=json.loads(config[1]) if config else {},
                 marks=marks,samples=read_points(con,rid,raw=True),
                 history=state["history"],cursor=state["cursor"],design=state["design"])
+    attachment = presentations.load(con,rid)
+    if attachment is not None:
+        file.update(version=3,ios_frames=attachment)
     _validate(file)
     # Reuse the exact UTF-8 bytes for hashing and transport, including key order.
     encoded = encode(file).encode("utf-8")
@@ -558,12 +590,15 @@ def import_project(store, body):
     """Validate everything, then create a new finished session in one transaction."""
     file,view = _parse(body)
     run,points = file["run"],file["samples"]
-    stats = summary(view,run["interval"])
+    stats = summary(view,run["interval"],file["profile"])
+    presentations.overlay(stats, file.get("ios_frames"), profile(file["profile"]))
     with store.open() as con:
         con.execute("BEGIN IMMEDIATE")
         rid = con.execute("INSERT INTO runs VALUES(NULL,?,?,?,?,?,?,?,?)",
                           (run["name"],run["model"],run["unit"],run["package"],run["started"],
                            run["interval"],run["demo"],encode(stats))).lastrowid
+        if "ios_frames" in file:
+            con.execute("INSERT INTO ios_frames VALUES (?,?)", (rid,encode(file["ios_frames"])))
         con.execute("INSERT INTO config VALUES(?,?,?)",(rid,encode(file["profile"]),encode(file["hardware"])))
         con.execute("INSERT INTO projects(run,history,cursor,design,imported) VALUES(?,?,?,?,1)",
                     (rid,encode(file["history"]),file["cursor"],encode(file["design"])))

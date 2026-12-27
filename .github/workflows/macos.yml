@@ -35,6 +35,9 @@ jobs:
           xcrun swiftc -swift-version 5 -typecheck macos/PulseLab.swift
           xcrun swiftc -swift-version 5 -typecheck macos/OCR.swift
           xcrun swiftc -swift-version 5 -typecheck macos/Icon.swift
+          xcrun --sdk iphoneos swiftc -swift-version 5 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios17.4 -typecheck examples/apple-presentations/PulseLabFrames.swift
+          MACOSX_DEPLOYMENT_TARGET=13.0 xcrun swiftc -swift-version 5 examples/apple-presentations/PulseLabFrames.swift tests/AppleFramesSmoke.swift -o "$RUNNER_TEMP/check_frames"
+          "$RUNNER_TEMP/check_frames"
       - name: Build and exercise the native desktop, embedded service and CLI
         run: |
           python3 -m pip install -r requirements-build.txt

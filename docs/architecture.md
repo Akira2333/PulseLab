@@ -29,15 +29,16 @@ flowchart LR
 | 画质比较 | [局部特征](../web/quality-metrics.js)、[证据判断](../web/quality-verdict.js) | [合成对照](../tools/quality_metrics.cjs) · [判读回归](../tools/quality_verdict.cjs) |
 | 录制与回放 | [gestures.py](../pulselab/gestures.py)、[命令行客户端](../tools/run_scenario.py) | [脚本校验](../tests/test_scenario.py) · [手势](../tests/test_gestures.py) |
 | 编辑、数据交换与展示 | [timeline.py](../pulselab/timeline.py)、[projects.py](../pulselab/projects.py)、[studio.js](../web/studio.js) | [时间轴重放](../tests/test_projects_timeline.py) · [工程往返](../tests/test_project_review.py) |
+| 帧率分析 | [窗口统计](../pulselab/sampling.py)、[逐帧时间轴](../pulselab/presentations.py)、[工作台](../web/performance.js) | [附件与本地 API](../tests/test_presentations.py) · [跨平台](../tests/test_cross_platform.py) |
 | iOS 实验适配 | [ios.py](../pulselab/ios.py)、[独立进程](../tools/ios_worker.py) | [采样](../tests/test_ios.py) · [模拟设备](../tests/test_ios_worker.py) |
 
 ## macOS 与跨平台采集
 
 - [Mac 原生窗口](../macos/PulseLab.swift) 使用 AppKit 和 WKWebView。每次启动生成会话令牌，通过子进程环境传给应用包内的 CLI。服务在 IPv4 回环地址选择空闲端口，窗口只加载该源。用户关闭窗口或进程失去父管道时，服务停止采集并结束。导入导出使用系统文件对话框，[Vision](../macos/OCR.swift) 通过标准输入接收单张已校验 PNG。
 - [host.py](../pulselab/host.py) 统一主机名、数据目录、应用包根目录与 ADB 路径。Finder 启动时独立搜索用户 SDK 和常见 Homebrew 目录。Mac 打包版从包内读取个人设备采集脚本，独立 Python 环境位于用户应用支持目录。
-- [iOS 适配层](../pulselab/ios.py) 在用户查找设备后启动独立工作进程。通过 USB 或 Wi-Fi 选择已信任的设备，两个数据通道独立采集。[功率积分](../pulselab/ios_energy.py) 和 [Android 采样](../pulselab/sampling.py) 分开处理，双方共用记录、报告和工程。
+- [iOS 适配层](../pulselab/ios.py) 在用户查找设备后启动独立工作进程。通过 USB 或 Wi-Fi 选择已信任的设备，电池、图形和[系统及目标资源](../tools/ios_metrics.py)分通道处理。[功率积分](../pulselab/ios_energy.py) 和 [Android 采样](../pulselab/sampling.py) 分开处理，双方共用记录、报告和工程。
 - [多机对比](../web/compare.js) 可同时显示已结束和实时记录。命令行 `compare` 从一次数据库快照读取已结束记录。两者保留采集范围和 USB 功率缺测。跨机时间对齐依据各自测试相对秒数。
-- 详见 [构建与安装](macOS.md)、[iOS 连接](iOS无线采集.md)、[跨平台验收](验收-0.13.md)。两种 Mac 架构分别编译，不依赖跨架构模拟。
+- 详见 [构建与安装](macOS.md)、[iOS 连接](iOS无线采集.md)、[跨平台验收](验收-0.14.md)。两种 Mac 架构分别编译，不依赖跨架构模拟。
 
 ## 0.12 的数据路径
 
@@ -73,7 +74,7 @@ node tools/quality_review.cjs
 
 ## 生成便携包
 
-在已检出的发布提交中完成上面的回归和两端构建，核对版本、APK 签名、Windows 架构以及第三方声明。运行下列命令。归档器从 dist 取两个固定名称的 EXE 和一个 APK，仅随附跟踪中的说明文件、许可材料与两个可选 iOS 脚本。产物写入 dist/release。发布时同时提供同一标签的完整源代码和依赖，供替换库和重新构建。
+在已检出的发布提交中完成上面的回归和两端构建，核对版本、APK 签名、Windows 架构以及第三方声明。运行下列命令。归档器从 dist 取两个固定名称的 EXE 和一个 APK，仅随附跟踪中的说明文件、许可材料、iOS 采集脚本和 Metal 示例。产物写入 dist/release。发布时同时提供同一标签的完整源代码和依赖，供替换库和重新构建。
 
 ~~~powershell
 python -B tools/check_source.py

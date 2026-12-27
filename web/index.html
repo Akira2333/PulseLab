@@ -11,7 +11,7 @@
 <script src="/ios.js" defer></script><script src="/compare.js" defer></script>
 <script src="/display.js" defer></script>
 <link rel="stylesheet" href="/panel.css"><script src="/panel-plot.js" defer></script><script src="/panel.js" defer></script>
-<link rel="stylesheet" href="/records.css">
+<link rel="stylesheet" href="/records.css"><link rel="stylesheet" href="/performance.css"><script src="/performance.js" defer></script>
 </head>
 <body>
 <aside><div class="brand"><img src="/logo.svg" alt=""><span>Pulse<span>Lab</span></span></div>
@@ -144,6 +144,7 @@
 </article>
 <article class="deviceCard"><div class="row between"><h2>测试概览</h2><i data-icon="phone"></i></div><div id="summary"></div></article>
 </div>
+<article id="perfPulse" hidden></article>
 <article><div class="row between wrap"><h2>指标详情</h2><div class="actions wrap"><div class="seg" id="category"></div>
 <button id="csv" data-icon="download">导出 CSV</button></div></div><div id="details"></div></article>
 </section>
@@ -151,8 +152,9 @@
 <article class="inspection">
  <div class="row between wrap"><h2>同步时间轴</h2><div class="row wrap">
  <button id="capture" data-icon="phone">截取手机画面</button>
+ <button id="frameShortcut" data-icon="upload" hidden>逐帧 CSV</button>
  <button id="markBtn" data-icon="plus">标记场景</button>
- <button id="reportCsv">区间 CSV</button><button id="reportJson">JSON</button>
+ <button id="reportCsv">区间 CSV</button><button id="frameSelectionData" hidden>选区帧 CSV</button><button id="reportJson">JSON</button>
  <button id="reportHtml" data-icon="download" class="primary">导出 HTML</button>
  </div></div>
  <div class="ruler row between wrap"><div id="traceControls" class="row wrap"></div><div class="row"><input id="fromSec" type="number" step=".001" min="0" aria-label="开始秒数" value="0"><span>至</span><input id="toSec" type="number" step=".001" min="0" aria-label="结束秒数"><span>秒</span><button id="applyRange">选取</button><button id="whole">全程</button></div></div>
@@ -161,6 +163,16 @@
  <div class="editBar row between wrap"><div class="row wrap"><button id="cut" class="danger" data-icon="trash" disabled>剔除选区</button><button id="uncut" title="Ctrl + Z" disabled>撤销</button><button id="recut" title="Ctrl + Y" disabled>重做</button><button id="uncutAll" disabled>全部恢复</button>
  <small id="cutCount"></small></div><button id="viewSample">样本明细</button><button id="fromInspect" data-icon="studio" class="primary">设计报告</button></div>
  <div class="row between wrap"><small>框选后点「剔除选区」，选择拼接或模拟补点。绿线为拼接处，琥珀色为模拟段。双击查看全程。</small><small id="cursorTime"></small></div>
+</article>
+<article id="perfInterval" hidden>
+ <div id="perfSummary"></div>
+ <div id="framePeaks" hidden></div>
+ <div id="frameBinding" hidden>
+  <div><b id="bindingTitle"></b><small id="bindingNote"></small></div>
+  <button id="addFrames" data-icon="upload">导入逐帧 CSV</button>
+  <button id="frameData" data-icon="download" hidden>导出时间戳</button>
+  <button id="removeFrames" hidden>移除逐帧数据</button>
+ </div>
 </article>
 <div class="split"><article><div class="row between wrap"><div class="row wrap"><h2>选区统计</h2><span class="tag" id="region"></span></div><button id="calOpen" data-icon="bolt" hidden>功率计校准</button></div><div id="summaryRows"></div><div id="sampleHealth"></div><p id="quality"></p></article>
 <article><h2>测试环境</h2><div id="hardwareInfo"></div></article></div>
@@ -222,7 +234,30 @@
 <div id="cmpScope" role="status"></div>
 <div id="cmpLegend"></div>
 <div id="cmpPlot" class="chart compare"></div>
-<div id="table"></div></article><p class="muted">各曲线从本次测试起点对齐，留空处没有有效读数。采集中显示最近一次采样，结束后显示全程统计。点击会话名称打开详情。</p>
+<div class="row between wrap cmpBar">
+ <div id="cmpSections" class="seg" role="group" aria-label="统计分组">
+  <button data-stat="main" aria-pressed="true" class="sel">概览</button>
+  <button data-stat="stability" aria-pressed="false">帧率稳定性</button>
+  <button data-stat="frames" aria-pressed="false">逐帧</button>
+  <button data-stat="resource" aria-pressed="false">系统资源</button>
+  <button data-stat="io" aria-pressed="false" hidden>GPU 与 I/O</button>
+  <button data-stat="energy" aria-pressed="false">放电与能效</button>
+ </div>
+ <div class="actions wrap" id="cmpReport" hidden>
+  <button id="cmpExport">汇总 CSV</button><button id="cmpJson">JSON</button>
+ </div>
+</div>
+<div class="row between wrap" id="cmpSelection" hidden>
+ <div class="actions wrap">
+  <label for="cmpFrom">相对时间</label>
+  <input id="cmpFrom" type="number" min="0" step=".001" value="0" aria-label="对比开始秒数">
+  <span>至</span><input id="cmpTo" type="number" min="0" step=".001" placeholder="末尾" aria-label="对比结束秒数">
+  <span>秒</span><button id="cmpApply">选取</button><button id="cmpReset">全程</button>
+ </div>
+ <small id="cmpRange" role="status"></small>
+</div>
+<div id="table"></div><small id="cmpTip"></small></article>
+<p class="muted">各曲线从测试起点对齐，空白表示缺测。采集中显示当前读数，停止后可选相同时段，导出 2 至 4 条记录的统计。点击会话名称可查看详情。</p>
 </section>
 <section id="frames" hidden>
 <div class="split">
@@ -396,6 +431,23 @@
   <div class="actions"><button id="calSave" type="button" data-icon="download" disabled>导出 JSON</button><button class="primary" id="calStart" type="submit">计算偏差</button></div>
  </form>
 </dialog>
+<dialog id="frameImporter" aria-labelledby="frameTitle">
+ <form id="frameForm">
+  <div class="row between"><h2 id="frameTitle">导入 iOS 实测逐帧数据</h2><button type="button" class="square close" data-icon="x" aria-label="关闭"></button></div>
+  <p id="frameRun"></p>
+  <div class="frameFormat">
+   <h3>选择一种单列 CSV，UTF-8 编码，最大 16 MiB</h3>
+   <p><code>present_s</code> 按实测呈现顺序排列的时间戳，单位秒，必须严格递增。</p>
+   <p><code>frame_ms</code> 逐帧耗时，单位毫秒。第一帧从 0 秒开始。</p>
+  </div>
+  <label>实测文件<input id="frameFile" type="file" accept=".csv,text/csv" required></label>
+  <label>时间偏移 · 秒<input id="frameOffset" type="number" step="any" value="0" required aria-describedby="frameOffsetHint"></label>
+  <small id="frameOffsetHint">会话时间减去 CSV 时间。只保留落在本次完整会话内的帧间隔。</small>
+  <p>请核对设备、应用和场景。外部逐帧数据独立计算帧时间和 1% Low。整屏 FPS 保持原值，绑定期间暂停时间轴编辑。</p>
+  <div id="frameMessage" role="status"></div>
+  <div class="actions"><button class="close" type="button">取消</button><button id="bindFrames" type="submit" class="primary">导入并计算</button></div>
+ </form>
+</dialog>
 <dialog id="markDialog"><form id="markForm"><div class="row between"><h2>标记场景</h2><button type="button" class="square close" data-icon="x" aria-label="关闭"></button></div>
 <label>采样位置 · 秒<input id="markTime" type="number" step="any" required min="0"></label>
 <label>场景名称或批注<input id="markName" maxlength="80" required placeholder="例如 团战开始"></label>
@@ -404,7 +456,7 @@
 <p>接入设备后，点击「新建测试」开始采集。通过「测试记录」搜索、复盘、对比、批量导出或删除会话。演示库单独管理合成数据，需要时可手动创建。</p>
 <p>iPhone 和 iPad 无需安装手机端应用。在「设备管理」查看电脑端组件与配对说明。两端可分别开始采集，再从该页进入实时对比。Android 为前台图层，iOS 为整屏趋势。</p>
 <p>监测页面点击指标卡可切换曲线，悬停查看采样值。横线表示数据不可用。温度、GPU、帧时间等受系统权限和厂商实现限制。</p>
-<p>在「区间分析」拖动任意轨道框选时间。Android 可查看 1% Low、每帧能耗与异常事件。场景标记会保存到本地数据库，可一键导出能离线阅读的 HTML 报告。截图要求指定应用处于前台，请避开通知及敏感画面。</p>
+<p>在「区间分析」拖动任意轨道框选时间。采样窗低 1% 取最低 1% 实测窗口的 FPS 均值。逐帧 1% Low 需要真实帧间隔，已结束的完整 iOS 记录可另行导入逐帧 CSV。场景标记会保存到本地数据库，可一键导出能离线阅读的 HTML 报告。截图要求指定应用处于前台，请避开通知及敏感画面。</p>
 <p>停止测试后，框选并点击「剔除选区」。平移拼接会缩短时长，模拟补点会保留时长并标注模拟值。<span id="historyKeys">Ctrl+Z 撤销，Ctrl+Y 重做。</span>旧工程已有空白时，先点「全部恢复」再重新框选。</p>
 <p>默认数据目录为 <span id="storagePath">%LOCALAPPDATA%\PulseLab</span>。CSV 包含完整样本和应用包名。关闭窗口后约 90 秒自动退出并停止任务，长时间测试请保持窗口打开。</p>
 <button id="toDevices" class="primary full">前往设备管理</button></dialog>

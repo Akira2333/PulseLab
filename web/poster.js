@@ -298,7 +298,7 @@ window.PulsePoster=(()=>{
   line(230+nameW,128,230+nameW,178,'#395062',2);
   text(d.title||(ios?'整屏性能测试':'游戏性能测试'),256+nameW,155,32,muted,600,'left',280);
   const cond=[d.ambient?'环境 '+d.ambient+'°C':'',d.net,d.nits?d.nits+' nit':real(s.brightness_pct)?'系统亮度 '+format(s.brightness_pct,0)+'%':'',d.mode,d.quality,'时长 '+clock(input.rawEnd)].filter(Boolean);
-  if(ios)cond.unshift('Core Animation','电池低频估算');
+  if(ios)cond.unshift('Core Animation',s.ios_transport==='usb'?'USB 供电':'电池低频估算');
   else if(cond.length===1)cond.unshift('目标 '+report.profile.target_fps+' FPS','采样 '+run.interval+' s');
   text(cond.join('   /   '),203,218,23,'#b4c8d7',500,'left',1094);
   function kpi(x,label,value,unit,col){
@@ -307,12 +307,13 @@ window.PulsePoster=(()=>{
    if(value!=='—')text(unit,x+width+12,352,25,col,550)
   }
   kpi(62,ios?'整屏平均帧率':'平均帧率',format(s.fps,input.archive?1:2),'FPS',accent);
-  if(ios)kpi(499,'整屏帧率标准差',format(s.fps_std,2),'FPS',ink);
-  else kpi(499,'1% Low 帧率',format(s.low_1_fps,input.archive?1:2),'FPS',ink);
-  kpi(932,ios?'电池端平均功率估算':'整机平均功耗',format(s.power_w,3),'W',warm);
+  if(ios&&s.frame_source!=='external')kpi(499,'整屏采样窗低 1%',format(s.sample_low_1_fps,2),'FPS',ink);
+  else kpi(499,ios?'外部逐帧 1% Low':'逐帧 1% Low',format(s.low_1_fps,input.archive?1:2),'FPS',ink);
+  if(ios&&s.ios_transport==='usb')kpi(932,'帧率稳定性',format(s.fps_stability_pct,1),'%',warm);
+  else kpi(932,ios?'电池端平均功率估算':'整机平均功耗',format(s.power_w,3),'W',warm);
   for(const x of [451,885])line(x,276,x,357,grid,2);
   curves(p,input,accent,warm);
-  const resources=ios?[
+  const resources=ios&&!real(s.cpu_pct)&&!real(s.gpu_pct)?[
    ['front',front,60,'battery_pct','末次电量读数',input.points.reduce((v,r)=>r.is_foreground&&real(r.battery_pct)?r.battery_pct:v,null),accent,'%'],
    ['back',back,702,'battery_c','电池温度峰值',s.battery_c,warm,'°C']
   ]:[['front',front,60,'cpu_pct','整机 CPU 平均占用',s.cpu_pct,accent,'%'],['back',back,702,'gpu_pct','GPU 平均占用',s.gpu_pct,warm,'%']];
@@ -321,14 +322,14 @@ window.PulsePoster=(()=>{
    else resource(p,x,input.points,k,name,v,unit,col,input.rawEnd,run.interval)
   }
   const notes=ios?[
-   ['有效采集时长',clock(s.foreground_s),''],['有效放电时长',clock(s.seconds),''],
-   ['整屏帧率样本',format(s.fps_count,0),'个'],['电池功率样本',format(s.power_samples,0),'个'],
-   ['覆盖区间能量估算',s.seconds?format(s.wh,4):'—','Wh']
+   ['有效采集时长',clock(s.foreground_s),''],['整屏帧率窗口',format(s.sample_fps_count,0),'个'],
+   ['采样窗低 1%',format(s.sample_low_1_fps,2),'FPS'],['目标达标率',format(s.sample_meet_pct,1),'%'],
+   s.frame_source==='external'?['外部帧时间 P99',format(s.p99_ms,2),'ms']:['最长连续低帧',format(s.low_streak_s,1),'s']
   ]:input.notes;
   device(p,d,pic,accent,s,s.foreground_s,notes);
   const edits=window.TimeView?.describe(report);
   line(60,1012,1860,1012,grid);
-  const caption=ios?[edits||'全程','整屏统计含系统界面，无法归属单个应用','功率按设备更新积分，缺测不补齐']:
+  const caption=ios?[edits||'全程','整屏统计含系统界面，无法归属单个应用',s.frame_source==='external'?'逐帧数据来自导入文件':'低 1% 需 100 个实测窗口']:
    [edits||'全程',s.active+' 个前台样本','有效放电 '+clock(s.seconds),'达标线 '+format(report.profile.target_fps*.95,1)+' FPS'];
   text(input.caption||caption.join('   ·   '),61,1043,19,muted,500,'left',1040);
   text(d.note||(ios?'PULSELAB     /     iOS  '+({usb:'USB',wifi:'WI-FI'}[s.ios_transport]||'CORE ANIMATION'):'PULSELAB     /     ANDROID PERFORMANCE'),1860,1043,19,muted,500,'right',708,d.note?type:fixed);

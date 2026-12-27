@@ -19,6 +19,15 @@ window.IOSDesk = (() => {
             <label>已信任的设备<select id="iosDevice" disabled></select></label>
             <label>测试名称<input id="iosName" maxlength="70" placeholder="场景名称（可选）" autocomplete="off"></label>
           </div>
+          <details id="iosDetails">
+            <summary>目标应用与帧率阈值</summary>
+            <div class="fields">
+              <label>Bundle ID（可选）<input id="iosBundle" maxlength="255" placeholder="com.example.game" autocomplete="off" spellcheck="false"></label>
+              <label>目标 FPS<input id="iosTarget" type="number" min="1" max="500" step="1" value="60" required></label>
+              <label>低帧阈值<input id="iosFloor" type="number" min="0" max="500" step="1" value="50" required></label>
+            </div>
+            <small>请手动打开目标应用。Bundle ID 只用于匹配进程资源，帧率始终表示整屏。</small>
+          </details>
           <div class="row wrap">
             <button id="iosScan" disabled>查找设备</button>
             <button id="iosStart" class="primary" disabled>开始整屏采集</button>
@@ -32,6 +41,8 @@ window.IOSDesk = (() => {
             <b><span id="iosFps">—</span><em>FPS</em></b></div>
           <div class="ios-channel"><div>电池放电趋势<small id="iosPowerHint"></small></div>
             <b><span id="iosPower">—</span><em>W</em></b></div>
+          <div class="ios-channel"><div>整机 CPU<small id="iosResourceHint"></small></div>
+            <b><span id="iosCPU">—</span><em>%</em></b></div>
         </div>
       </div>
       <p id="iosError" role="alert" hidden></p>
@@ -77,6 +88,10 @@ window.IOSDesk = (() => {
     }
     select.disabled=!ready||!devices.length;
     el("Name").disabled=!enabled||live||pending;
+    for(const id of ["Bundle","Target","Floor"])el(id).disabled=el("Name").disabled;
+    if(live)el("Bundle").value=current.bundle_id||"";
+    text("CPU",live?num(current.resources?.cpu_pct):"—");
+    text("ResourceHint",live&&current.resource_status||"系统资源与应用进程按设备支持情况提供");
     el("Scan").disabled=!ready;
     el("Scan").hidden=el("Start").hidden=live;
     el("Start").disabled=!ready||!select.value;
@@ -159,7 +174,18 @@ window.IOSDesk = (() => {
   });
   on("iosDevice",()=>{preferred=el("Device").value},"change");
   on("iosScan",()=>request("ios-scan",{transport}));
-  on("iosStart",()=>request("ios-start",{device:el("Device").value,name:el("Name").value.trim(),transport}));
+  on("iosStart",()=>{
+    const bundle_id=el("Bundle").value.trim(),target_fps=el("Target").valueAsNumber,fps_floor=el("Floor").valueAsNumber;
+    if(bundle_id&&!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/.test(bundle_id)){
+      el("Details").open=true;
+      throw Error("请填写有效的 Bundle ID，或留空采集整机资源。")
+    }
+    if(!el("Target").checkValidity()||!el("Floor").checkValidity()||fps_floor>target_fps){
+      el("Details").open=true;
+      throw Error("目标 FPS 应为 1 到 500 的整数，低帧阈值不能超过目标。")
+    }
+    return request("ios-start",{device:el("Device").value,name:el("Name").value.trim(),transport,bundle_id,profile:{target_fps,fps_floor}})
+  });
   on("iosOpen",()=>openRun(current.id,true));
   on("iosStop",()=>request("ios-stop",{id:current.id}));
   on("chooseIOS",()=>{$("setup").close();nav("devices");el("Host").scrollIntoView({block:"nearest"})});

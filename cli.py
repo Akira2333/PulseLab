@@ -10,7 +10,7 @@ import sys
 import desktop
 from pulselab.adb import Adb, check_package
 from pulselab.bridge import adb_path
-from pulselab import benchmark, trace
+from pulselab import benchmark, presentations, trace
 from tools.run_scenario import LocalAPI
 
 FORMATS = ("summary", "project", "csv", "html")
@@ -37,6 +37,21 @@ def parser():
     start.add_argument("--device", required=True)
     start.add_argument("--name", required=True)
     start.add_argument("--transport", choices=("usb", "wifi"))
+    start.add_argument("--bundle-id", help="可选，正在运行的目标应用 Bundle ID")
+    start.add_argument("--target-fps", type=int)
+    start.add_argument("--fps-floor", type=int)
+    frames = sub.add_parser("ios-frames-import", help="附加逐帧 present_s 或 frame_ms CSV")
+    frames.add_argument("id", type=int)
+    frames.add_argument("file", type=Path)
+    frames.add_argument("--offset", type=float, default=0, help="加到时间戳的偏移秒数")
+    frames.add_argument("--revision", type=int, required=True)
+    download = sub.add_parser("ios-frames-export", help="导出对齐后的 present_s 逐帧 CSV")
+    download.add_argument("id", type=int)
+    download.add_argument("--out", type=Path, required=True)
+    remove = sub.add_parser("ios-frames-remove", allow_abbrev=False, help="移除逐帧附件并恢复整屏统计")
+    remove.add_argument("id", type=int)
+    remove.add_argument("--revision", type=int, required=True)
+    remove.add_argument("--confirm", action="store_true", required=True)
     stop = sub.add_parser("ios-stop")
     stop.add_argument("--id", type=int, required=True)
     listing = sub.add_parser("list", help="筛选已保存会话")
@@ -157,7 +172,19 @@ def execute(args):
         return api("state")["ios"]
     if op == "ios-start":
         extra = {"transport": args.transport} if args.transport else {}
+        if args.bundle_id:
+            extra["bundle_id"] = args.bundle_id
+        settings = {k: getattr(args,k) for k in ("target_fps","fps_floor") if getattr(args,k) is not None}
+        if settings:
+            extra["profile"] = settings
         return api(op, device=args.device, name=args.name, **extra)
+    if op == "ios-frames-import":
+        data = read(args.file, presentations.MAX_CSV).decode("utf-8-sig")
+        return api(op, id=args.id, revision=args.revision, text=data, offset=args.offset)
+    if op == "ios-frames-export":
+        return save(args.out, api(op, id=args.id))
+    if op == "ios-frames-remove":
+        return api(op, id=args.id, revision=args.revision)
     if op == "ios-stop":
         return api(op, id=args.id)
     if op == "devices":
@@ -203,7 +230,8 @@ def execute(args):
         return api("runs-delete", ids=args.ids, demo=args.demo)
     if op == "call":
         if (not re.fullmatch("[a-z-]{1,48}", args.operation) or args.operation in
-                ("delete","runs-delete","quality-remove","runs-export","project-import","project-export")):
+                ("delete","runs-delete","quality-remove","runs-export","project-import","project-export",
+                 "ios-frames-import","ios-frames-export","ios-frames-remove")):
             raise ValueError("操作名无效或需要专用命令")
         body = sys.stdin.buffer.read(18 * 1024**2 + 1)
         if len(body) > 18 * 1024**2:

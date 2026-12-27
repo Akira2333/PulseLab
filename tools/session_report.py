@@ -14,7 +14,9 @@ if __name__ == "__main__":
 
 from pulselab.analysis import numeric, battery_power
 from pulselab.host import default_home
+from pulselab.ios_energy import transport, valid_bundle_id
 from pulselab.projects import read_view, VIEW_FIELDS
+from pulselab import presentations
 from pulselab.insights import RULES, profile, interval_report
 
 
@@ -31,7 +33,7 @@ def read_session(database, run_id, start=0, end=None):
         return read_snapshot(conn, run_id, start, end)
 
 
-def read_snapshot(conn, run_id, start=0, end=None):
+def read_snapshot(conn, run_id, start=0, end=None, *, allow_empty=False):
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     row = conn.execute("SELECT id,name,model,package,started,interval,demo,stats IS NULL AS live "
                        "FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -51,9 +53,14 @@ def read_snapshot(conn, run_id, start=0, end=None):
     for point in points:
         if point.get("ios_sample") != 1:
             point["power_w"] = battery_power(point)
-    if not points:
-        raise ValueError("区间内没有采样记录")
     report = interval_report(points, settings, row["interval"], start, end)
+    report["frame_peaks"] = []
+    if view["points"] and view["points"][0].get("ios_sample") == 1:
+        report["frame_peaks"] = presentations.apply_to_selection(
+            report["summary"], presentations.load(conn, run_id), settings,
+            transport(view["points"][0]), start, end)
+    if not points and not report["summary"]["intervals"] and not allow_empty:
+        raise ValueError("区间内没有采样记录或完整逐帧间隔")
     report.update({key: view[key] for key in VIEW_FIELDS})
     report.update(run=dict(row), hardware=hardware, marks=marks, points=points,
                   exclusions=view["exclusions"])
@@ -109,6 +116,17 @@ IOS_PLOTS = (
     ("电池温度", "°C", (("battery_c","电池诊断"),)),
     PLOTS[-2], PLOTS[-1],
 )
+IOS_RESOURCES = (
+    ("整机负载", "%", (("cpu_pct","CPU"), ("gpu_pct","GPU"))),
+    ("GPU 分项", "%", (("gpu_renderer_pct","渲染"), ("gpu_tiler_pct","分块"))),
+    ("整机内存估算", "MiB", (("mem_mb","已用"), ("ios_free_mb","空闲"))),
+    ("整机网络", "KiB/s", (("rx_kbs","下行"), ("tx_kbs","上行"))),
+    ("目标应用 CPU", "%", (("app_cpu_pct","单核为 100%"),)),
+    ("目标应用内存", "MiB", (("app_rss_mb","RSS"), ("ios_footprint_mb","物理占用"))),
+    ("目标应用网络", "KiB/s", (("ios_app_rx_kbs","下行"), ("ios_app_tx_kbs","上行"))),
+    ("目标应用网络包", "包/s", (("ios_app_rx_pps","收包"), ("ios_app_tx_pps","发包"))),
+    ("目标应用磁盘", "KiB/s", (("ios_read_kbs","读"), ("ios_write_kbs","写"))),
+)
 
 
 def compact(segment):
@@ -128,7 +146,6 @@ def compact(segment):
 def plot(spec, data):
     title, unit, lines = spec
     points, marks = data["points"], data["marks"]
-    first, last = points[0]["t"], points[-1]["t"]
     samples = [p[key] for p in points if p.get("is_foreground") is True
                for key,_ in lines if numeric(p.get(key))]
     header = f'<article class="chart"><h3>{title} <small>{unit}</small></h3>'
@@ -140,6 +157,7 @@ def plot(spec, data):
         else:
             msg = "当前区间无有效前台读数，请核对前台状态与设备支持情况。"
         return header + f'<div class="missing">{msg}</div></article>'
+    first, last = data["summary"]["start"], data["summary"]["end"]
     low, high = min(samples), max(samples)
     if low == high:
         pad = max(.1,abs(low)*.03)
@@ -240,6 +258,50 @@ h3{font-size:11pt}td,th{padding:6px 8px;border-color:#c9d2dc}.missing{min-height
 """
 
 
+def stability_section(s):
+    windows = pairs((
+        ("实测采样窗", number(s.get("sample_fps_count"), 0, "个")),
+        ("采样窗低 1%", number(s.get("sample_low_1_fps"), 2, "FPS")),
+        ("帧率中位数", number(s.get("fps_median"), 2, "FPS")),
+        ("中位数 ±20% 内", number(s.get("fps_stability_pct"), 2, "%")),
+        ("目标达标窗占比", number(s.get("sample_meet_pct"), 2, "%")),
+        ("低帧采样窗", number(s.get("sample_low_count"), 0, "个")),
+        ("最长连续低帧", number(s.get("low_streak_s"), 2, "秒")),
+        ("低帧累计时长", number(s.get("low_total_s"), 2, "秒")),
+        ("帧率变异系数", number(s.get("fps_cv_pct"), 2, "%")),
+    ))
+    text = ("按有效实测采样窗数统计，保留 0 FPS，缺测和模拟补点不计。"
+            "至少有 100 个窗口时，取帧率最低的 1% 求算术均值，数量向上取整。"
+            "达标指达到目标帧率的 95%。低帧时长只累计相邻两次都低于告警阈值的连续时段。")
+    html = f"<h2>采样窗稳定性</h2>{windows}<p>{text}</p>"
+    source = s.get("frame_source")
+    if source not in ("sf", "external"):
+        return html
+    label = "外部导入的逐帧记录" if source == "external" else "前台图层逐帧间隔"
+    frames = pairs((
+        ("有效帧间隔", number(s.get("intervals"), 0, "个")),
+        ("平均帧时间", number(s.get("frame_mean_ms"), 3, "ms")),
+        ("P95 帧时间", number(s.get("p95_ms"), 3, "ms")),
+        ("P99 帧时间", number(s.get("p99_ms"), 3, "ms")),
+        ("逐帧 1% Low", number(s.get("low_1_fps"), 2, "FPS")),
+        ("逐帧 0.1% Low", number(s.get("low_01_fps"), 2, "FPS")),
+        ("超过目标帧预算", number(s.get("frame_budget_miss_pct"), 2, "%")),
+        ("最长帧时间", number(s.get("frame_max_ms"), 3, "ms")),
+    ))
+    note = ("逐帧 Low 使用相应比例中最长帧间隔的平均值换算。"
+            "1% 和 0.1% 分别需要至少 100 个和 1,000 个有效间隔。")
+    if source == "external":
+        frames += pairs((
+            ("平均呈现帧率", number(s.get("frame_present_fps"), 3, "FPS")),
+            ("导入偏移", number(s.get("frame_offset_s"), 3, "秒")),
+            ("起点", number(s.get("frame_first_s"), 3, "秒")),
+            ("终点", number(s.get("frame_last_s"), 3, "秒")),
+            ("覆盖时长", number(s.get("frame_span_s"), 3, "秒")),
+        ))
+        note += "此处仅使用手动导入的实测帧数据，整屏采样曲线保持原样。"
+    return html + f"<h2>{label}</h2>{frames}<p>{note}</p>"
+
+
 def render(data):
     s,r,h = data["summary"],data["run"],data["hardware"]
     ios = s.get("ios_screen")
@@ -299,7 +361,11 @@ def render(data):
     events = ('<table><thead><tr><th>开始</th><th>结束</th><th>类型</th><th>样本数</th></tr></thead>'
               f'<tbody>{rows}</tbody></table>' if rows else '<p>所选区间没有记录到异常事件。</p>')
     settings = pairs((meta[3],f'{data["profile"][k]} {meta[4]}') for k,meta in RULES.items())
-    charts = "".join(plot(spec,data) for spec in (IOS_PLOTS if ios else PLOTS))
+    specs = IOS_PLOTS if ios else PLOTS
+    if ios:
+        specs += tuple(spec for spec in IOS_RESOURCES if any(
+            numeric(point.get(key)) for point in data["points"] for key,_ in spec[2]))
+    charts = "".join(plot(spec,data) for spec in specs) if data["points"] else ""
     supply = sum(p.get("charging") is True and p.get("is_foreground") is True for p in data["points"])
     inverted = sum(p.get("current_inverted") is True and p.get("is_foreground") is True for p in data["points"])
     polarity = (f"<p>{inverted} 个前台点的 BatteryManager 原始电流为正，手机明确报告断电放电。已按放电方向校正，原始电流保存在样本中。</p>" if inverted else "")
@@ -315,12 +381,17 @@ def render(data):
     footer = "相邻有效前台放电样本按时间积分。整机功耗含屏幕、后台服务和采集开销。外接电源状态下的电池净电流无法代表整机输入功率。帧率差异仅供复核，不能单独证明插帧或上报异常。"
     if ios:
         coverage = f'{s["active"]} 个含有效响应，{supply} 个报告外部供电或充电。'
-        policy = ("Core Animation 反映整屏合成活动，包含系统界面。无法归属某个应用，"
-                  "也无法计算逐帧时间、1% Low 或每帧能耗。电池功率按新读数估算，空缺表示证据不足。")
+        policy = ("Core Animation 反映整屏合成活动，包含系统界面。选择应用仅限定进程资源读数。"
+                  "整屏采样无法还原逐帧时间或每帧能耗。电池功率按新读数估算，空缺表示证据不足。")
         if s.get("ios_transport") == "usb":
             policy += "USB 有线采集期间禁用放电功率与能量估算。"
         timeline = "整屏时间轴"
         legend = "绿色实线表示拼接处。孤立点表示单次读数，不重复填充旧值。"
+        if not data["points"]:
+            coverage = "本区间仅含外部逐帧数据。"
+            timeline = "采样范围"
+            legend = "本区间未收到整屏或资源采样，未生成对应曲线。"
+            events = "<p>缺少整屏采样，无法判断采样告警。</p>"
         footer = ("只在供电状态明确且连续、电池与主机时钟间隔一致的相邻更新之间按梯形法积分。"
                   "电池低频趋势包含采集和背景开销，不能用于预测续航，也不能据此判定插帧。")
         details = pairs((
@@ -331,14 +402,35 @@ def render(data):
             ("整屏帧率最低值",number(s["fps_min"],2,"FPS")),
             ("整屏帧率最高值",number(s["fps_max"],2,"FPS")),
             ("帧率标准差",number(s["fps_std"],2,"FPS")),
-            ("有效响应中帧率占比",number(s["fps_coverage"],1,"%")),
+            ("预期采样窗帧率覆盖率",number(s["fps_coverage"],1,"%")),
             ("采样完整率",number(s["sample_coverage"],2,"%")),
             ("估计缺样",number(s["sample_missing"],0,"次")),
         ))
+        bundle = r.get("package")
         hardware = pairs((("设备",safe(model)), ("系统",safe(h.get("rom"))),
-                          ("连接",connection), ("采样范围","整屏与整机电池")))
+                          ("连接",connection), ("帧率采样范围","整屏 Core Animation"),
+                          ("资源目标",escape(bundle) if bundle and valid_bundle_id(bundle) else "未指定")))
+        resources = (("平均整机 CPU", "cpu_pct", "%"), ("平均 GPU", "gpu_pct", "%"),
+                     ("整机最低空闲", "ios_free_min", "MiB"), ("平均已用内存", "mem_mb", "MiB"),
+                     ("平均整机下行", "rx_kbs", "KiB/s"), ("平均整机上行", "tx_kbs", "KiB/s"),
+                     ("应用 CPU · 单核为 100%", "app_cpu_pct", "%"),
+                     ("应用 RSS 峰值", "app_rss_max", "MiB"),
+                     ("应用物理占用峰值", "ios_footprint_max", "MiB"),
+                     ("平均应用下行", "ios_app_rx_kbs", "KiB/s"),
+                     ("平均应用上行", "ios_app_tx_kbs", "KiB/s"),
+                     ("平均 GPU 渲染负载", "gpu_renderer_pct", "%"),
+                     ("平均 GPU 分块负载", "gpu_tiler_pct", "%"),
+                     ("平均应用收包", "ios_app_rx_pps", "包/s"),
+                     ("平均应用发包", "ios_app_tx_pps", "包/s"),
+                     ("平均应用磁盘读", "ios_read_kbs", "KiB/s"),
+                     ("平均应用磁盘写", "ios_write_kbs", "KiB/s"))
+        if any(numeric(s.get(key)) for _,key,_ in resources):
+            details += pairs((title,number(s[key],2,unit)) for title,key,unit in resources
+                             if numeric(s.get(key)))
         settings = pairs((RULES[k][3],f'{data["profile"][k]} {RULES[k][4]}')
-                         for k in ("fps_floor","temp_ceiling"))
+                         for k in ("target_fps","fps_floor","temp_ceiling"))
+    coverage = f'{len(data["points"])} 个采样点，其中 {coverage}' if data["points"] else coverage
+    axis = "横轴为当前时间轴的分钟和秒。竖虚线代表场景标记。" if charts else ""
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
@@ -346,12 +438,12 @@ def render(data):
 <header><strong>Pulse<span>Lab</span>　<span>性能分析</span></strong>
 <span class="status">{status}　/　会话 #{r["id"]}</span></header>
 <h1>{title}</h1><p>{stamp} 开始　·　{clock(s["start"])} 至 {clock(s["end"])}　
-·　{len(data["points"])} 个采样点，其中 {coverage}</p>
+·　{coverage}</p>
 <div class="stats">{summary}</div>{details}{polarity}
-<p>{policy}</p>
+<p>{policy}</p>{stability_section(s)}
 <h2>设备与环境</h2>{hardware}
 <h2>场景标记</h2><div class="tags">{labels or '<p>区间内未添加场景标记。</p>'}</div>
-<h2 class="timeline">{timeline}</h2><p>横轴为当前时间轴的分钟和秒。竖虚线代表场景标记。{legend}</p>
+<h2 class="timeline">{timeline}</h2><p>{axis}{legend}</p>
 <div class="charts">{charts}</div>
 <h2>采集与告警阈值</h2>{settings}
 <h2>异常记录</h2>{events}

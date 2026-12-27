@@ -24,9 +24,10 @@ function chart(id,series,dual=false){
  const w=box.clientWidth,h=box.clientHeight,ratio=Math.max(1,window.devicePixelRatio);
  can.width=w*ratio;can.height=h*ratio;ctx.scale(ratio,ratio);
  const left=48,right=dual&&series.length>1?48:16,top=17,bottom=34,W=w-left-right,H=h-top-bottom;
- const min=id==='cmpPlot'?0:Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
- const max=Math.max(...series.map(s=>s.data[s.data.length-1]?.t||0),min+1);
+ const min=id==='cmpPlot'?series[0]?.start||0:Math.min(...series.map(s=>s.data[0]?.t||0),Infinity);
+ const max=series[0]?.end??Math.max(...series.map(s=>s.data[s.data.length-1]?.t||0),min+1);
  const X=t=>left+(t-min)*W/(max-min);
+ const tick=t=>max-min<20?num(t,max-min<.1?4:max-min<1?3:2)+'s':time(t).slice(max>=3600?0:3);
  const enabled=series.map(s=>s.data.some(p=>Number.isFinite(p[s.k])));
  let axes=dual?series.map(s=>bounds([s])):[bounds(series)];
  function Y(v,i){let [a,b]=axes[dual?i:0];return top+(b-v)/(b-a)*H}
@@ -44,7 +45,9 @@ function chart(id,series,dual=false){
   let nx=Math.max(2,Math.min(8,Math.floor(W/80)));
   ctx.textAlign='center';ctx.fillStyle='#8594a9';
   if(Number.isFinite(min))for(let i=0;i<=nx;i++){
-    const t=min+(max-min)*i/nx;ctx.fillText(time(t).slice(max>=3600?0:3),X(t),h-11)
+    const t=min+(max-min)*i/nx,label=tick(t);
+    const half=ctx.measureText(label).width/2;
+    ctx.fillText(label,Math.min(w-half-1,Math.max(half+1,X(t))),h-11)
   }
   ctx.setLineDash([]);let any=false;
   if(id!=='cmpPlot'&&series.length)window.TimeView?.paint(ctx,series[0].data,X,top,h-bottom);
@@ -76,7 +79,7 @@ function chart(id,series,dual=false){
   if(!any||px==null){tip.hidden=true;return}
   let t=min+(px-left)/W*(max-min);
   ctx.strokeStyle='#8b9fb886';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,h-bottom);ctx.stroke();
-  let html=time(t);
+  let html=max-min<20?num(t,3)+' s':time(t);
   series.forEach(({k,data,name,color,interval},i)=>{
    const p=closest(data,t);
    const tolerance=.55*(interval||meta().interval||1);
@@ -119,7 +122,7 @@ function exportChart(id){
  c.fillStyle=colors[0];c.font='bold 34px Segoe UI';c.fillText('PulseLab',pad,72);
  c.fillStyle='#edf3ff';c.font='bold 38px Microsoft YaHei';c.fillText(pages[page],pad+185,72);
  c.font='25px Microsoft YaHei';c.fillStyle='#a4b4c8';
- c.fillText(page==='compare'?'相对测试时间 · '+$('cmpMetric').selectedOptions[0].textContent:label(meta()),pad,130,width-2*pad);
+ c.fillText(page==='compare'?'相对测试时间 · '+$('cmpMetric').selectedOptions[0].textContent+' · '+(sets[0].start||0)+' s 到 '+(sets[0].end==null?'末尾':sets[0].end+' s'):label(meta()),pad,130,width-2*pad);
  sets.forEach(({name,color,k},i)=>{c.fillStyle=color;c.fillText('●  '+name+'  ('+metrics[k][1]+')',pad,184+i*42,width-2*pad)});
  c.drawImage(can,pad,top,width-2*pad,out.height-top-100);
  const simulated=sets.some(s=>s.data.some(p=>p.simulated));

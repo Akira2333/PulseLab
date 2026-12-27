@@ -98,10 +98,10 @@ class CrossCheck:
         return {"alerts": flags, "optical_status": status}
 
 
-def summarize(points, interval=1):
+def summarize(points, interval=1, settings=None):
     duration = wh = fg_time = 0.
     ios = IOSPower()
-    timing = SamplingStats(interval)
+    timing = SamplingStats(interval, settings)
     caps, fps, temps, cpus, frames = [], [], [], [], []
     prev = None
     samples = simulated = 0

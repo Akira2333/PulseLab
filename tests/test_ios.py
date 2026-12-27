@@ -94,6 +94,21 @@ class IOSReadings(unittest.TestCase):
         duplicate=b.sample(dict(tick(8, fps=60),frame_rx=2),8)
         self.assertIsNone(duplicate["fps"])
 
+    def test_battery_packet_requires_a_known_reading_even_on_usb(self):
+        for mode in ("usb", "wifi"):
+            builder = SampleBuilder(mode)
+            invalid = [{"updated": 123}, {"opaque": 42}, {"level": None, "ma": True},
+                       {"temperature": 101, "mv": -1, "charging": "1"}]
+            for t, battery in enumerate(invalid, start=1):
+                result = builder.sample(dict(at=t, battery_rx=t, battery=battery), t)
+                self.assertNotIn("ios_battery_rx_s", result)
+                self.assertFalse(result["is_foreground"])
+                self.assertIn("error", result)
+            for t, field in enumerate(({"charging": False}, {"level": 0}, {"temperature": 0}), start=5):
+                result = builder.sample(dict(at=t, battery_rx=t, battery=field), t)
+                self.assertTrue(result["is_foreground"])
+                self.assertEqual(result["ios_battery_rx_s"], t)
+
     def test_power_does_not_depend_on_fps(self):
         b=SampleBuilder()
         points=[b.sample(dict(tick(i,i+1,fps=None),frame_state="unavailable"),i) for i in range(8)]

@@ -6,15 +6,17 @@
 
 PulseLab is a local macOS and Windows workbench for inspecting mobile frame presentation, whole-device discharge power and hardware telemetry. It pairs with an optional Android app over authorized ADB. The desktop UI and detailed technical manuals are in Chinese.
 
-## Run version 0.13.0
+## Run version 0.14.0
 
-On macOS, choose the Apple Silicon or Intel [release archive](https://github.com/Akira2333/PulseLab/releases/tag/v0.13.0). Extract the folder and open `PulseLab.app`. The AppKit window embeds WebKit, a local service and the CLI. These builds use ad hoc signing and have not been notarized. See [Mac setup](docs/macOS.md).
+On macOS, choose the Apple Silicon or Intel [release archive](https://github.com/Akira2333/PulseLab/releases/tag/v0.14.0). Extract the folder and open `PulseLab.app`. The AppKit window embeds WebKit, a local service and the CLI. These builds use ad hoc signing and have not been notarized. See [Mac setup](docs/macOS.md).
 
 On either desktop platform you can collect data from a trusted iPhone or iPad over USB or Wi-Fi without installing a phone app. Install the [optional host component](docs/iOS无线采集.md) first. iOS reports screen-wide Core Animation, while Android samples the foreground layer. Compare trends without ranking the two as equivalent game render rates. Wired iOS runs do not estimate discharge power. Physical iPhone verification is pending.
 
-Extract the [Windows x64 portable package](https://github.com/Akira2333/PulseLab/releases/tag/v0.13.0) and open `PulseLab.exe`. The archive includes `PulseLab-CLI.exe`, `PulseLab.apk` and the optional iOS setup scripts. Compare SHA-256 checksums before installation. Windows executables are unsigned. The Android APK uses a development signing key. Install Android SDK Platform-Tools separately for device access.
+Set an optional Bundle ID to measure a running process's CPU, memory, network and disk activity where supported. The lowest 1% of observed FPS windows and a true frame-time 1% Low are reported separately. Attach a single-column `present_s` or `frame_ms` file to a completed iOS run to compute frame-time percentiles and locate the five longest intervals. The [Metal example](examples/apple-presentations/README.md) records presentation times inside a test application you control. See the [measurement definitions](docs/帧率与资源对比.md).
 
-New libraries start empty. Demo runs are opt-in and are kept out of the test library. Search and compare runs, export a selection or delete completed runs with confirmation. See the [CLI guide](docs/CLI.md) and [verification notes](docs/验收-0.12.md). Cross-app FPS requires a working sampler. Hiding the overlay leaves the sampler running.
+Extract the [Windows x64 portable package](https://github.com/Akira2333/PulseLab/releases/tag/v0.14.0) and open `PulseLab.exe`. The archive includes `PulseLab-CLI.exe`, `PulseLab.apk` and the optional iOS setup scripts. Compare SHA-256 checksums before installation. Windows executables are unsigned. The Android APK uses a development signing key. Install Android SDK Platform-Tools separately for device access.
+
+New libraries start empty. Demo runs are opt-in and are kept out of the test library. Search and compare runs, export a selection or delete completed runs with confirmation. See the [CLI guide](docs/CLI.md) and [verification notes](docs/验收-0.14.md). Cross-app FPS requires a working sampler. Hiding the overlay leaves the sampler running.
 
 ## Start offline from source
 

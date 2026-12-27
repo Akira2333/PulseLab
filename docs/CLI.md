@@ -86,6 +86,23 @@ unset PULSELAB_TOKEN
 
 `compare` 接受同库中 2–4 条已结束的记录，读取一次 SQLite 快照。可选起止秒数按各自测试起点计算。`runs` 保留输入顺序，`mixed_scope=true` 时不能直接比较应用渲染高低。`fps_scope=screen` 表示 iOS 整屏，`foreground` 表示 Android 前台图层。`ios_transport` 区分 USB、Wi-Fi。`seconds` 表示有效放电时长，`start` 与 `end` 表示命中的编辑后时间范围。缺失值以 `null` 返回。`ios-status` 提供 iOS 设备列表，`devices` 沿用 Android 列表。
 
+### 进程资源与帧时间
+
+普通采集可以加 `--bundle-id com.example.game --target-fps 120 --fps-floor 90`。手工打开这个应用。目标和低帧阈值必须为整数。读取 `data.runs` 或 `list` 的 `revision`，在服务运行期间执行以下操作。示例假设编号 12 的当前修订是 0，已采完且未剪辑。需要传入来自同一场景的[真实逐帧 CSV](帧率与资源对比.md)。
+
+~~~bash
+./PulseLab-CLI list
+./PulseLab-CLI ios-frames-import 12 frames.csv --offset 2.25 --revision 0
+./PulseLab-CLI report 12 --start 5 --end 30
+./PulseLab-CLI compare 11 12 --start 5 --end 30
+./PulseLab-CLI ios-frames-export 12 --out aligned.csv
+./PulseLab-CLI export 12 --format project --out with-frames.pulselab
+# 可选，仅移除附件，先核对导入返回的 revision
+./PulseLab-CLI ios-frames-remove 12 --revision 1 --confirm
+~~~
+
+`sample_low_1_fps` 是采样窗统计。`low_1_fps` 和 `low_01_fps` 分别要求 100 和 1000 个帧间隔。`frame_source` 可为 `sf`、`external` 或空。iOS 区间报告的顶层 `frame_peaks` 按帧时长降序返回最多五个外部帧的 `start`、`end`（秒）和 `ms`。`frame_present_fps` 使用外部完整间隔数除以其覆盖秒数。`fps` 始终保留对应平台原始统计范围。缺测项不填 0。
+
 ## 参考场景与 Perfetto
 
 以下命令直接使用指定的 ADB 设备或本地文件，可独立于 `serve` 运行。基准需要已安装本版 APK，会占用手机前台。跟踪会记录系统其他图层，原始文件需妥善保管。
@@ -101,6 +118,6 @@ unset PULSELAB_TOKEN
 
 ## 自动化约定
 
-除 `serve`、帮助和版本查询外，命令按 UTF-8 输出一个 JSON 对象。成功示例为 `{"ok":true,"version":"0.13.0","data":[]}`。运行时错误返回 `{"ok":false,"error":"…"}` 和退出码 1。参数错误退出码 2，诊断在标准错误。基准执行完成但未达标时也返回 1，此时 `ok=true` 且 `data.passed=false`。文件输出拒绝覆盖已有路径。
+除 `serve`、帮助和版本查询外，命令按 UTF-8 输出一个 JSON 对象。成功示例为 `{"ok":true,"version":"0.14.0","data":[]}`。运行时错误返回 `{"ok":false,"error":"…"}` 和退出码 1。参数错误退出码 2，诊断在标准错误。基准执行完成但未达标时也返回 1，此时 `ok=true` 且 `data.passed=false`。文件输出拒绝覆盖已有路径。
 
 AI 客户端应先读取状态，绑定允许的设备、包名与操作范围。仅把所需字段传给模型。采样缺失时保留 `null`。启动、停止或导入超时后先复查状态，避免重复执行。导出、安装、删除和涉及他人屏幕的操作要尊重操作者授权，令牌本身具有本机工作台的控制权限。

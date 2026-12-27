@@ -5,18 +5,29 @@ import json
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from tools import session_report
-from . import projects
+from . import presentations, projects
 from .insights import interval_report, profile
-from .ios_energy import scope_fields
 
-ACTIONS = {"calibrate", "context", "report", "html", "project", "project-import", "project-export",
+ACTIONS = {"ios-frames-import", "ios-frames-remove", "ios-frames-export",
+           "calibrate", "context", "report", "html", "project", "project-import", "project-export",
            "edit", "points", "examples", "runs-delete", "runs-export", "compare"}
+COMPARISON_METRICS = (
+    "sample_low_1_fps", "sample_fps_count", "target_fps", "fps_floor", "sample_meet_pct",
+    "sample_low_count", "low_streak_s", "low_total_s", "fps_median", "fps_stability_pct",
+    "fps_cv_pct", "fps_std", "fps_min", "fps_max", "frame_source", "intervals", "p95_ms",
+    "low_01_fps", "frame_mean_ms", "frame_max_ms", "cpu_pct", "gpu_pct", "app_cpu_pct",
+    "frame_present_fps", "sample_expected", "frame_budget_miss_pct", "frame_offset_s", "frame_first_s", "frame_last_s", "frame_span_s",
+    "app_cpu_basis", "app_mem_max", "rx_kbs", "tx_kbs", "ios_free_min", "ios_free_mb",
+    "mem_mb", "mem_total_mb", "app_rss_mb", "app_rss_max",
+    "gpu_renderer_pct", "gpu_tiler_pct", "ios_read_kbs", "ios_write_kbs", "ios_app_rx_pps", "ios_app_tx_pps",
+    "ios_footprint_mb", "ios_footprint_max", "ios_app_rx_kbs", "ios_app_tx_kbs",
+)
 SUMMARY = ("id", "name", "model", "package", "started", "demo", "imported", "revision",
            "samples", "seconds", "foreground_s", "fps", "low_1_fps", "p99_ms",
            "power_w", "wh", "mj_per_frame", "energy_method", "energy_frames",
            "fps_coverage", "sample_coverage", "sample_missing", "sf_gaps", "latency_p95_ms",
            "splice_count", "simulated_samples", "ios_screen", "ios_transport", "fps_scope",
-           "fps_method", "fps_count", "power_samples", "battery_c", "display_end")
+           "fps_method", "fps_count", "power_samples", "battery_c", "display_end") + COMPARISON_METRICS
 LIMIT = 256 * 1024 * 1024
 
 
@@ -108,22 +119,33 @@ def compare_runs(store, ids, start=0, end=None):
             run = store.unpack(row)
             if rows and bool(run["demo"]) != bool(rows[0]["demo"]):
                 raise ValueError("实测库与演示库不能混合对比")
-            stats = session_report.read_snapshot(con, rid, start, end)["summary"]
+            # A valid external interval can fall between the other device's polls.
+            # Preserve an empty row for that peer instead of borrowing its full-run stats.
+            stats = session_report.read_snapshot(con, rid, start, end, allow_empty=True)["summary"]
             # Do not inherit full-run values for a metric missing in a subrange.
             item = {k: run.get(k) for k in ("id", "name", "model", "package", "demo", "revision",
                                              "fps_scope", "ios_screen", "ios_transport", "has_simulated")}
             item.update({k: stats.get(k) for k in ("start", "end", "samples", "fps", "fps_count",
                          "fps_coverage", "fps_method", "sample_coverage", "battery_c", "power_w",
-                         "seconds", "wh", "low_1_fps", "p99_ms", "mj_per_frame")})
+                         "seconds", "wh", "low_1_fps", "p99_ms", "mj_per_frame", "power_samples",
+                         "foreground_s", "latency_p95_ms", "sample_missing", "sf_gaps") + COMPARISON_METRICS})
             if not item["seconds"]:
                 item.update(wh=None, power_w=None)
             rows.append(item)
+    if not any(item["samples"] or item["intervals"] for item in rows):
+        raise ValueError("对比区间内没有采样记录或完整逐帧间隔")
     mixed = len({item["fps_scope"] for item in rows}) > 1
     return dict(alignment="elapsed_seconds", mixed_scope=mixed, runs=rows,
-                note="整屏和前台图层帧率只能对照趋势，不能直接排名" if mixed else "")
+                note=("整屏与前台图层帧率仅供对照趋势。iOS 应用 CPU 以单核为 100%，"
+                      "Android 以全部核心为 100%，请勿直接排名。") if mixed else "")
 
 
 def handle(store, op, data):
+    if op in ("ios-frames-import", "ios-frames-remove"):
+        return presentations.change(store, data, remove=op == "ios-frames-remove")
+    if op == "ios-frames-export":
+        check_ids([data.get("id")])
+        return presentations.export(store, data["id"])
     if op == "compare":
         return compare_runs(store, data.get("ids"), data.get("start", 0), data.get("end"))
     if op == "project-import":
@@ -163,8 +185,11 @@ def handle(store, op, data):
     if op == "context":
         return context
     result = interval_report(points, context["profile"], run["interval"], start, end)
-    if run["ios_screen"] and not result["summary"]["samples"]:
-        result["summary"].update(scope_fields(True, run["ios_transport"]), sf_gaps=None, wh=None)
+    result["frame_peaks"] = []
+    if run["ios_screen"]:
+        result["frame_peaks"] = presentations.apply_to_selection(
+            result["summary"], context.pop("_ios_frames", None), context["profile"], run["ios_transport"],
+            start, end)
     result.update(revision=run["revision"], hardware=context["hardware"],
                   exclusions=context.get("exclusions", []),
                   marks=[m for m in context["marks"] if start <= m["t"] and (end is None or m["t"] <= end)],
